@@ -83,13 +83,8 @@
   <!-- Main Public Portal View -->
   <div id="publicPortalView">
     <main id="top" class="portal-shell">
-      <!-- Top Ad / Banner Slot -->
-      <div id="adSlotTop" class="ad-slot ad-slot-top hidden" aria-label="Announcement Banner"></div>
-
-      <!-- 3-Column Stage: Left Ad | Main Feedback Flow | Right Ad -->
+      <!-- Main Feedback Stage (Clean centered layout on mobile & PC) -->
       <div class="portal-stage" id="portalStage">
-        <aside id="adSlotLeft" class="ad-slot ad-slot-side ad-slot-left hidden" aria-label="Left Highlight Banner"></aside>
-
         <section class="feedback-column" aria-label="Parent Feedback Form">
           <!-- Connection Notice (only if live backend error occurs) -->
           <div id="configErrorBanner" class="inline-alert inline-alert-error hidden" role="alert">
@@ -405,7 +400,6 @@
           </div>
         </section>
 
-        <aside id="adSlotRight" class="ad-slot ad-slot-side ad-slot-right hidden" aria-label="Right Highlight Banner"></aside>
       </div>
     </main>
 
@@ -551,9 +545,9 @@
         <button type="button" role="tab" class="admin-tab active" data-tab="responses" aria-selected="true">Responses</button>
         <button type="button" role="tab" class="admin-tab" data-tab="forms" aria-selected="false">Forms Manager</button>
         <button type="button" role="tab" class="admin-tab" data-tab="branding" aria-selected="false">Branding &amp; Content</button>
-        <button type="button" role="tab" class="admin-tab" data-tab="admissions" aria-selected="false">Admissions &amp; QR</button>
+        <button type="button" role="tab" class="admin-tab" data-tab="admissions" aria-selected="false">Banners &amp; Sections</button>
         <button type="button" role="tab" class="admin-tab" data-tab="marquee" aria-selected="false">Top Marquee</button>
-        <button type="button" role="tab" class="admin-tab" data-tab="ads" aria-selected="false">Ads &amp; Banners</button>
+        <button type="button" role="tab" class="admin-tab" data-tab="ads" aria-selected="false">Popup Notices</button>
         <button type="button" role="tab" class="admin-tab" data-tab="classes" aria-selected="false">Classes Manager</button>
         <button type="button" role="tab" class="admin-tab" data-tab="security" aria-selected="false">Admin Security</button>
       </nav>
@@ -660,6 +654,20 @@
                 </select>
               </div>
             </div>
+            <div class="form-grid-3">
+              <div class="field-group">
+                <label class="field-label" for="newFormSubmitText">Submit Button Text (optional)</label>
+                <input type="text" id="newFormSubmitText" class="text-input" maxlength="60" placeholder="e.g. Submit Feedback / Confirm Consent" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="newFormThankYouTitle">Thank-You Title (optional)</label>
+                <input type="text" id="newFormThankYouTitle" class="text-input" maxlength="140" placeholder="e.g. Thank You for Your Response!" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="newFormThankYouMsg">Thank-You Message (optional)</label>
+                <input type="text" id="newFormThankYouMsg" class="text-input" maxlength="500" placeholder="Shown after parents submit this form" />
+              </div>
+            </div>
             <div>
               <button type="submit" class="btn-primary-solid" id="createFormBtn">+ Create Form &amp; Google Sheet Tab</button>
             </div>
@@ -696,6 +704,41 @@
           </div>
 
           <div id="formSectionsBuilderList" class="admin-stack" style="margin-top:14px;"></div>
+
+          <div class="q-builder-card" style="margin-top:16px;background:#f8fafc;">
+            <div class="q-builder-head">
+              <span class="q-builder-tag">Submit Button &amp; Thank-You Messages (For This Form Only)</span>
+              <span class="muted-note" style="font-size:0.78rem;">Leave blank to use automatic smart defaults</span>
+            </div>
+            <div class="form-grid-2">
+              <div class="field-group">
+                <label class="field-label" for="fq-msg-submitButtonText">Submit Button Text</label>
+                <input type="text" id="fq-msg-submitButtonText" class="text-input" maxlength="60" placeholder="e.g. Submit Feedback / Submit Consent" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="fq-msg-thankYouEyebrow">Thank-You Badge</label>
+                <input type="text" id="fq-msg-thankYouEyebrow" class="text-input" maxlength="60" placeholder="e.g. Feedback Received / Submission Received" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="fq-msg-thankYouTitle">Thank-You Title</label>
+                <input type="text" id="fq-msg-thankYouTitle" class="text-input" maxlength="140" placeholder="e.g. Thank You for Helping Us Grow!" />
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="fq-msg-submitNote">Submit Privacy Note</label>
+                <input type="text" id="fq-msg-submitNote" class="text-input" maxlength="220" placeholder="e.g. Your response is recorded safely." />
+              </div>
+            </div>
+            <div class="form-grid-2">
+              <div class="field-group">
+                <label class="field-label" for="fq-msg-thankYouMessage">Thank-You Message</label>
+                <textarea id="fq-msg-thankYouMessage" class="textarea-input" rows="2" maxlength="500" placeholder="Shown on the Thank-You screen after submission"></textarea>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="fq-msg-smileText">Closing Warm Note (Optional)</label>
+                <textarea id="fq-msg-smileText" class="textarea-input" rows="2" maxlength="320" placeholder="Shown in the soft highlight box after submission"></textarea>
+              </div>
+            </div>
+          </div>
 
           <div class="panel-save-row" style="margin-top:18px;">
             <button type="button" class="btn-primary-solid" id="saveQuestionsBtn">Save Form Sections &amp; Questions</button>
@@ -794,7 +837,10 @@
 
           <div class="admin-card">
             <div class="admin-card-head">
-              <h3>Hero, Headings, Labels &amp; Thank-You Copy</h3>
+              <div>
+                <h3>Hero Header &amp; Shared UI Micro-Copy</h3>
+                <p class="muted-note">Form sections, questions, submit button text, and thank-you messages are edited per form inside <strong>Forms Manager</strong>.</p>
+              </div>
             </div>
             <div class="form-grid-2">
               <div class="field-group"><label class="field-label" for="set-heroEyebrow">Hero Eyebrow</label><input type="text" id="set-heroEyebrow" class="text-input" /></div>
@@ -808,52 +854,13 @@
             </div>
 
             <div class="divider-line"></div>
-            <div class="form-grid-2">
-              <div class="field-group"><label class="field-label" for="set-section1Title">Section 1 Heading</label><input type="text" id="set-section1Title" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-section1Subtitle">Section 1 Subtitle</label><input type="text" id="set-section1Subtitle" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-studentNameLabel">Student Name Label</label><input type="text" id="set-studentNameLabel" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-studentNamePlaceholder">Student Name Placeholder</label><input type="text" id="set-studentNamePlaceholder" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-classLabel">Class Label</label><input type="text" id="set-classLabel" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-classPlaceholder">Class Placeholder</label><input type="text" id="set-classPlaceholder" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-parentNameLabel">Parent Name Label</label><input type="text" id="set-parentNameLabel" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-parentNamePlaceholder">Parent Name Placeholder</label><input type="text" id="set-parentNamePlaceholder" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-section2Title">Section 2 Heading</label><input type="text" id="set-section2Title" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-section2Subtitle">Section 2 Subtitle</label><input type="text" id="set-section2Subtitle" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-section3Title">Section 3 Heading</label><input type="text" id="set-section3Title" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-section3Subtitle">Section 3 Subtitle</label><input type="text" id="set-section3Subtitle" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-feedbackLabel">Main Feedback Label</label><input type="text" id="set-feedbackLabel" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-submitButtonText">Submit Button Text</label><input type="text" id="set-submitButtonText" class="text-input" /></div>
-            </div>
-            <div class="field-group"><label class="field-label" for="set-feedbackPlaceholder">Main Feedback Placeholder</label><input type="text" id="set-feedbackPlaceholder" class="text-input" /></div>
-            <div class="field-group"><label class="field-label" for="set-starterChips">Quick-Spark Starter Chips (separated by |)</label><input type="text" id="set-starterChips" class="text-input" /></div>
-
-            <div class="divider-line"></div>
-            <div class="form-grid-2">
-              <div class="field-group"><label class="field-label" for="set-thankYouTitle">Thank-You Title</label><input type="text" id="set-thankYouTitle" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-thankYouMessage">Thank-You Message</label><textarea id="set-thankYouMessage" class="textarea-input" rows="2"></textarea></div>
-              <div class="field-group"><label class="field-label" for="set-thankYouEyebrow">Thank-You Badge</label><input type="text" id="set-thankYouEyebrow" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-thankYouRefLabel">Reference ID Label</label><input type="text" id="set-thankYouRefLabel" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-thankYouAnotherBtn">Submit Another Button</label><input type="text" id="set-thankYouAnotherBtn" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-headerAdminBtnLabel">Header Admin Button Text</label><input type="text" id="set-headerAdminBtnLabel" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-starterLabel">Starter Chips Heading</label><input type="text" id="set-starterLabel" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-clearFormBtnText">Clear Form Button Text</label><input type="text" id="set-clearFormBtnText" class="text-input" /></div>
-            </div>
-            <div class="field-group"><label class="field-label" for="set-submitNote">Submit Card Privacy Note</label><input type="text" id="set-submitNote" class="text-input" /></div>
-
-            <div class="divider-line"></div>
-            <h4 style="margin-bottom:10px;font-size:0.96rem;">Interactive Engagement Widgets &amp; Micro-Copy</h4>
+            <h4 style="margin-bottom:10px;font-size:0.96rem;">Shared Labels, Ratings &amp; Progress Indicators</h4>
             <div class="form-grid-3" style="margin-bottom:12px;">
-              <label class="toggle-card"><input type="checkbox" id="set-showMoodCheck" /><span>Show Emoji Feeling Check</span></label>
-              <label class="toggle-card"><input type="checkbox" id="set-showRecommendScale" /><span>Show 1–10 Recommend Scale</span></label>
+              <div class="field-group"><label class="field-label" for="set-headerAdminBtnLabel">Header Admin Button Text</label><input type="text" id="set-headerAdminBtnLabel" class="text-input" /></div>
+              <div class="field-group"><label class="field-label" for="set-clearFormBtnText">Clear Form Button Text</label><input type="text" id="set-clearFormBtnText" class="text-input" /></div>
               <label class="toggle-card"><input type="checkbox" id="set-showLiveSummary" /><span>Show Live Feedback Snapshot</span></label>
             </div>
             <div class="form-grid-2">
-              <div class="field-group"><label class="field-label" for="set-moodCheckTitle">Mood Check Title</label><input type="text" id="set-moodCheckTitle" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-moodCheckSubtitle">Mood Check Subtitle</label><input type="text" id="set-moodCheckSubtitle" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-recommendScaleTitle">Recommend Scale Title</label><input type="text" id="set-recommendScaleTitle" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-recommendScaleSubtitle">Recommend Scale Subtitle</label><input type="text" id="set-recommendScaleSubtitle" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-recommendLowLabel">Scale Low Label (1)</label><input type="text" id="set-recommendLowLabel" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="set-recommendHighLabel">Scale High Label (10)</label><input type="text" id="set-recommendHighLabel" class="text-input" /></div>
               <div class="field-group"><label class="field-label" for="set-liveSummaryTitle">Snapshot Card Title</label><input type="text" id="set-liveSummaryTitle" class="text-input" /></div>
               <div class="field-group"><label class="field-label" for="set-ratingPromptLabel">Default Star Prompt</label><input type="text" id="set-ratingPromptLabel" class="text-input" /></div>
             </div>
@@ -907,97 +914,33 @@
         </form>
       </section>
 
-      <!-- TAB: ADMISSIONS 2027-28 & QR CODES -->
+      <!-- TAB: CUSTOM BANNERS, SLIDERS, BUTTONS & SECTIONS (replaces hardcoded Admissions-only section) -->
       <section class="admin-panel" id="panel-admissions" role="tabpanel">
-        <form id="admissionsForm" class="admin-stack">
-          <div class="admin-card">
-            <div class="admin-card-head admin-card-head-wrap">
-              <div>
-                <h3>Admissions Open — Session 2027–28 Settings</h3>
-                <p class="muted-note">Control the interactive showcase banner, photo gallery, and scannable registration QR codes.</p>
-              </div>
-              <label class="toggle-card" style="padding:8px 14px;">
-                <input type="checkbox" id="adm-set-admissionsEnabled" />
-                <span>Show Admissions Showcase</span>
-              </label>
+        <div class="admin-card">
+          <div class="admin-card-head admin-card-head-wrap">
+            <div>
+              <h3>Banners, Sliders &amp; Custom Sections Builder</h3>
+              <p class="muted-note">Create, edit, reorder, or delete any banner section (Admissions, Annual Day, Sports Meet, Notices, Photo Gallery, QR Hub — anything you want!). Each section supports unlimited slider photos, custom buttons with links, and optional QR codes.</p>
             </div>
-            <div class="form-grid-3">
-              <div class="field-group">
-                <label class="field-label" for="adm-set-admissionsPlacement">Placement on Portal</label>
-                <select id="adm-set-admissionsPlacement" class="select-input">
-                  <option value="below-hero">Below Hero (Prominent)</option>
-                  <option value="above-footer">Below Feedback Form (Above Footer)</option>
-                  <option value="hidden">Hidden</option>
-                </select>
-              </div>
-              <label class="toggle-card">
-                <input type="checkbox" id="adm-set-admissionsShowHeaderBtn" />
-                <span>Show Header Shortcut Button</span>
-              </label>
-              <label class="toggle-card">
-                <input type="checkbox" id="adm-set-admissionsAutoPlay" />
-                <span>Auto-Play Photo Carousel</span>
-              </label>
-            </div>
-            <div class="form-grid-2">
-              <div class="field-group"><label class="field-label" for="adm-set-admissionsTeaserTitle">Collapsed Bar Title (shown before clicking View)</label><input type="text" id="adm-set-admissionsTeaserTitle" class="text-input" placeholder="e.g. Admissions Open • Session 2027–28" /></div>
-              <div class="field-group"><label class="field-label" for="adm-set-admissionsTeaserSub">Collapsed Bar Subtitle</label><input type="text" id="adm-set-admissionsTeaserSub" class="text-input" placeholder="e.g. Tap to view photos &amp; registration QR codes" /></div>
-            </div>
-            <div class="form-grid-3">
-              <div class="field-group"><label class="field-label" for="adm-set-admissionsTeaserViewLabel">Expand Button Text</label><input type="text" id="adm-set-admissionsTeaserViewLabel" class="text-input" placeholder="View" /></div>
-              <div class="field-group"><label class="field-label" for="adm-set-admissionsTeaserHideLabel">Collapse Button Text</label><input type="text" id="adm-set-admissionsTeaserHideLabel" class="text-input" placeholder="Hide" /></div>
-              <label class="toggle-card">
-                <input type="checkbox" id="adm-set-admissionsDefaultExpanded" />
-                <span>Start Expanded (uncheck = hidden by default)</span>
-              </label>
-            </div>
-            <div class="form-grid-2">
-              <div class="field-group"><label class="field-label" for="adm-set-admissionsHeaderBtnLabel">Header Button Text</label><input type="text" id="adm-set-admissionsHeaderBtnLabel" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="adm-set-admissionsBadge">Session Badge Text</label><input type="text" id="adm-set-admissionsBadge" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="adm-set-admissionsTitle">Main Heading</label><input type="text" id="adm-set-admissionsTitle" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="adm-set-admissionsDatesLabel">Dates / Seats Notice</label><input type="text" id="adm-set-admissionsDatesLabel" class="text-input" /></div>
-            </div>
-            <div class="field-group"><label class="field-label" for="adm-set-admissionsSubtitle">Subtitle / Description</label><textarea id="adm-set-admissionsSubtitle" class="textarea-input" rows="2"></textarea></div>
-            <div class="field-group"><label class="field-label" for="adm-set-admissionsHighlights">Highlight Badges (separated by <code>|</code>)</label><input type="text" id="adm-set-admissionsHighlights" class="text-input" placeholder="Nursery to Class XII|Smart Classrooms|Safe Transport" /></div>
-            <div class="form-grid-3">
-              <div class="field-group"><label class="field-label" for="adm-set-admissionsHelpline">Admission Helpline</label><input type="text" id="adm-set-admissionsHelpline" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="adm-set-admissionsCtaText">Primary CTA Button Text</label><input type="text" id="adm-set-admissionsCtaText" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="adm-set-admissionsCtaUrl">Primary CTA Registration URL</label><input type="url" id="adm-set-admissionsCtaUrl" class="text-input" placeholder="https://..." /></div>
-            </div>
-            <div class="form-grid-2">
-              <div class="field-group"><label class="field-label" for="adm-set-admissionsQrSectionTitle">QR Section Heading</label><input type="text" id="adm-set-admissionsQrSectionTitle" class="text-input" /></div>
-              <div class="field-group"><label class="field-label" for="adm-set-admissionsQrSectionSub">QR Section Subtitle</label><input type="text" id="adm-set-admissionsQrSectionSub" class="text-input" /></div>
+            <button type="button" class="btn-primary-solid" id="addSpotlightSectionBtn">+ Create New Section</button>
+          </div>
+          <div class="form-grid-2">
+            <label class="toggle-card">
+              <input type="checkbox" id="sp-hdr-show" />
+              <span>Show Header Shortcut Button (jumps to first banner)</span>
+            </label>
+            <div class="field-group" style="margin-bottom:0;">
+              <label class="field-label" for="sp-hdr-label">Header Shortcut Button Label</label>
+              <input type="text" id="sp-hdr-label" class="text-input" placeholder="e.g. Highlights, Admissions 2027–28, Events" />
             </div>
           </div>
+        </div>
 
-          <!-- Admission Photos Manager -->
-          <div class="admin-card">
-            <div class="admin-card-head admin-card-head-wrap">
-              <div>
-                <h3>Interactive Admission Photos (Carousel &amp; Lightbox)</h3>
-                <p class="muted-note">Upload photos directly or paste image / Google Drive URLs. Parents can swipe and tap to zoom.</p>
-              </div>
-              <button type="button" class="btn-primary-solid" id="addAdmPhotoBtn">+ Add Photo Slide</button>
-            </div>
-            <div id="admPhotosEditorList" class="questions-builder-list"></div>
-          </div>
+        <div id="spotlightsEditorList" class="admin-stack" style="margin-top:16px;"></div>
 
-          <!-- Editable QR Codes Manager -->
-          <div class="admin-card">
-            <div class="admin-card-head admin-card-head-wrap">
-              <div>
-                <h3>Scannable QR Codes (Online Registration &amp; Links)</h3>
-                <p class="muted-note">Auto-generate crisp QR codes from any URL OR upload your own custom QR code image.</p>
-              </div>
-              <button type="button" class="btn-primary-solid" id="addAdmQrBtn">+ Add QR Code</button>
-            </div>
-            <div id="admQrEditorList" class="questions-builder-list"></div>
-          </div>
-
-          <div class="sticky-save-bar">
-            <button type="submit" class="btn-primary-solid" id="saveAdmissionsBtn">Save Admissions &amp; QR Codes</button>
-          </div>
-        </form>
+        <div class="sticky-save-bar">
+          <button type="button" class="btn-primary-solid" id="saveSpotlightsBtn">Save All Banners &amp; Sections</button>
+        </div>
       </section>
 
       <!-- TAB 3: TOP MARQUEE -->
@@ -1063,12 +1006,21 @@
         </form>
       </section>
 
-      <!-- TAB 4: ADS & BANNERS -->
+      <!-- TAB 4: POPUP NOTIFICATIONS -->
       <section class="admin-panel" id="panel-ads" role="tabpanel">
+        <div class="admin-card">
+          <div class="admin-card-head admin-card-head-wrap">
+            <div>
+              <h3>Popup Notifications (Auto-Adjusted Image Modal)</h3>
+              <p class="muted-note">Shown automatically once when a visitor opens the link or refreshes the page. Images auto-fit cleanly on both mobile and PC without cropping or blocking the page.</p>
+            </div>
+            <button type="button" class="btn-primary-solid" id="addPopupBtn">+ Add Popup Notification</button>
+          </div>
+        </div>
         <form id="adsForm" class="admin-stack">
           <div id="adsEditorContainer" class="admin-stack"></div>
           <div class="sticky-save-bar">
-            <button type="submit" class="btn-primary-solid" id="saveAdsBtn">Save Ads &amp; Banners</button>
+            <button type="submit" class="btn-primary-solid" id="saveAdsBtn">Save Popup Notifications</button>
           </div>
         </form>
       </section>
@@ -1211,6 +1163,38 @@
           <button type="button" class="btn-secondary-outline btn-full" id="qrZoomCopyBtn">Copy Link</button>
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- Popup Notification Modal (Auto-adjusts to image aspect ratio on Mobile & PC) -->
+  <div id="popupNoticeModal" class="popup-notice-backdrop hidden" role="dialog" aria-modal="true" aria-label="School Notification">
+    <div class="popup-notice-dialog" id="popupNoticeDialog">
+      <button type="button" class="popup-notice-close" id="closePopupNoticeBtn" aria-label="Close notification">&times;</button>
+      <span class="popup-notice-counter hidden" id="popupNoticeCounter">1 / 1</span>
+      <span class="popup-notice-badge hidden" id="popupNoticeBadge"></span>
+
+      <button type="button" class="popup-notice-nav popup-notice-prev hidden" id="popupNoticePrevBtn" aria-label="Previous notification">&#8249;</button>
+      <button type="button" class="popup-notice-nav popup-notice-next hidden" id="popupNoticeNextBtn" aria-label="Next notification">&#8250;</button>
+
+      <div class="popup-notice-media" id="popupNoticeMedia">
+        <a id="popupNoticeImgLink" class="popup-notice-img-link hidden" target="_blank" rel="noopener noreferrer">
+          <img id="popupNoticeImgLinked" class="popup-notice-img" alt="School notification" />
+        </a>
+        <img id="popupNoticeImgPlain" class="popup-notice-img hidden" alt="School notification" />
+      </div>
+
+      <div class="popup-notice-footer hidden" id="popupNoticeFooter">
+        <div class="popup-notice-copy">
+          <h3 id="popupNoticeTitle" class="popup-notice-title hidden"></h3>
+          <p id="popupNoticeCaption" class="popup-notice-caption hidden"></p>
+        </div>
+        <div class="popup-notice-actions">
+          <a id="popupNoticeActionBtn" href="#" target="_blank" rel="noopener noreferrer" class="btn-primary-solid btn-sm hidden">Learn More</a>
+          <button type="button" id="popupNoticeDismissBtn" class="btn-secondary-outline btn-sm">Close</button>
+        </div>
+      </div>
+
+      <div class="popup-notice-dots hidden" id="popupNoticeDots" role="tablist" aria-label="Notification slides"></div>
     </div>
   </div>
 
