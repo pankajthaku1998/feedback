@@ -35,20 +35,10 @@
     'headerAdminBtnLabel',
     'heroEyebrow', 'heroTitle', 'heroSubtitle',
     'trustBadge1', 'trustBadge2', 'trustBadge3',
-    'section1Title', 'section1Subtitle',
-    'studentNameLabel', 'studentNamePlaceholder',
-    'classLabel', 'classPlaceholder',
-    'parentNameLabel', 'parentNamePlaceholder',
-    'section2Title', 'section2Subtitle',
-    'section3Title', 'section3Subtitle',
-    'feedbackLabel', 'feedbackPlaceholder',
-    'starterLabel', 'starterChips', 'submitButtonText', 'clearFormBtnText', 'submitNote',
+    'clearFormBtnText',
     'progressLabelStart', 'progressLabelGreat', 'progressLabelHalf', 'progressLabelAlmost', 'progressLabelReady',
     'ratingPromptLabel', 'ratingLabel1', 'ratingLabel2', 'ratingLabel3', 'ratingLabel4', 'ratingLabel5',
-    'showMoodCheck', 'moodCheckTitle', 'moodCheckSubtitle',
-    'showRecommendScale', 'recommendScaleTitle', 'recommendScaleSubtitle', 'recommendLowLabel', 'recommendHighLabel',
     'showLiveSummary', 'liveSummaryTitle',
-    'thankYouEyebrow', 'thankYouTitle', 'thankYouMessage', 'thankYouRefLabel', 'thankYouAnotherBtn',
     'footerDescription', 'footerCol2Title', 'footerCol3Title',
     'footerFeedbackLinkLabel', 'footerAdminLinkLabel', 'footerBottomAdminLabel',
     'footerWebsiteLabel', 'footerWebsiteUrl',
@@ -56,12 +46,9 @@
     'showVisitorCounter', 'visitorCounterLabel', 'visitorCount'
   ];
 
-  const ADMISSIONS_SETTING_KEYS = [
-    'admissionsEnabled', 'admissionsPlacement', 'admissionsShowHeaderBtn', 'admissionsAutoPlay', 'admissionsDefaultExpanded',
-    'admissionsTeaserTitle', 'admissionsTeaserSub', 'admissionsTeaserViewLabel', 'admissionsTeaserHideLabel',
-    'admissionsHeaderBtnLabel', 'admissionsBadge', 'admissionsTitle', 'admissionsDatesLabel',
-    'admissionsSubtitle', 'admissionsHighlights', 'admissionsHelpline',
-    'admissionsCtaText', 'admissionsCtaUrl', 'admissionsQrSectionTitle', 'admissionsQrSectionSub'
+  const FORM_MESSAGE_KEYS = [
+    'submitButtonText', 'submitNote',
+    'thankYouEyebrow', 'thankYouTitle', 'thankYouMessage', 'smileText'
   ];
 
   const MOOD_RESPONSES = {
@@ -82,6 +69,9 @@
     draftSections: [],
     draftAds: [],
     draftAdmissionItems: [],
+    draftSpotlights: [],
+    spotlightTimers: [],
+    minimizedSpotlightIds: new Set(),
     activeDetailId: null,
     visitRecordedThisBoot: false,
     carouselIndex: 0,
@@ -95,7 +85,10 @@
     editingQuestionsFormId: null,
     livePollEnabled: true,
     livePollTimer: null,
-    currentAdminTab: 'responses'
+    currentAdminTab: 'responses',
+    popupShownThisLoad: false,
+    activePopups: [],
+    popupIndex: 0
   };
 
   function getRequestedFormSlug() {
@@ -152,8 +145,13 @@
         : customSub;
     }
     const isFb = isCurrentFormFeedback();
+    const afMsgs = ((state.activeForm || (state.publicConfig && state.publicConfig.activeForm) || {}).messages) || {};
     if ($('politeSubmitText')) $('politeSubmitText').textContent = isFb ? uiT('politeSubmitText') : uiT('otherPoliteSubmitText');
-    if ($('thankYouSmileText')) $('thankYouSmileText').textContent = isFb ? uiT('tySmileText') : uiT('otherTySmileText');
+    if ($('thankYouSmileText')) {
+      $('thankYouSmileText').textContent = (afMsgs.smileText && afMsgs.smileText.trim())
+        ? afMsgs.smileText.trim()
+        : (isFb ? uiT('tySmileText') : uiT('otherTySmileText'));
+    }
     if ($('qrZoomCopyBtn')) $('qrZoomCopyBtn').textContent = uiT('copyLink');
     if ($('adminLoginTitle')) $('adminLoginTitle').textContent = uiT('loginTitle');
     if ($('adminLoginSub')) $('adminLoginSub').textContent = uiT('loginSub');
@@ -432,19 +430,42 @@
     if (!rawSettings.footerWebsiteLabel && rawSettings.footerLinkLabel) rawSettings.footerWebsiteLabel = rawSettings.footerLinkLabel;
 
     const cleanQuestions = Array.isArray(data.questions) ? data.questions.map(normalizeQuestionItem) : [];
-    const cleanAds = Array.isArray(data.ads) ? data.ads.map((ad) => {
-      const copy = Object.assign({}, ad);
-      if (copy.slot === 'left' || copy.slot === 'right') {
-        if (Number(copy.width) > 360) copy.width = 220;
-      }
-      if (/^\d+$/.test(String(copy.altText || '').trim())) copy.altText = '';
-      return copy;
-    }) : [];
+    const cleanPopups = Array.isArray(data.ads) ? data.ads
+      .filter((item) => item && typeof item === 'object')
+      .map((item, idx) => {
+        // Gracefully normalize any legacy slot-based banner row into a Popup Notification object
+        if (item.slot && !item.id) {
+          return {
+            id: 'pop_legacy_' + item.slot + '_' + (idx + 1),
+            enabled: Boolean(item.enabled),
+            imageUrl: String(item.imageUrl || '').trim(),
+            linkUrl: String(item.linkUrl || '').trim(),
+            buttonText: item.linkUrl ? 'Learn More' : '',
+            title: /^\d+$/.test(String(item.altText || '').trim()) ? '' : String(item.altText || '').trim(),
+            caption: '',
+            badge: String(item.badge || '').trim(),
+            newTab: true,
+            order: idx + 1
+          };
+        }
+        return {
+          id: String(item.id || ('pop_' + (idx + 1))),
+          enabled: Boolean(item.enabled),
+          imageUrl: String(item.imageUrl || '').trim(),
+          linkUrl: String(item.linkUrl || '').trim(),
+          buttonText: String(item.buttonText || '').trim(),
+          title: String(item.title || '').trim(),
+          caption: String(item.caption || '').trim(),
+          badge: String(item.badge || '').trim(),
+          newTab: item.newTab !== false,
+          order: Number(item.order) || (idx + 1)
+        };
+      }) : [];
 
     return Object.assign({}, data, {
       settings: rawSettings,
       questions: cleanQuestions,
-      ads: cleanAds
+      ads: cleanPopups
     });
   }
 
@@ -551,36 +572,143 @@
       .join('');
   }
 
-  function renderAdSlot(el, ad) {
-    if (!el) return;
-    const url = API.normalizeImageUrl(ad && ad.imageUrl);
-    if (!ad || !ad.enabled || !url) {
-      el.classList.add('hidden');
-      el.innerHTML = '';
+  /* --------------------------------------------------------------------------
+   * Popup Notification Modal (Shown once per page open / refresh)
+   * Auto-adjusts smoothly to any image aspect ratio on mobile & PC.
+   * ------------------------------------------------------------------------ */
+  function maybeShowPopupNotifications(popups) {
+    if (state.popupShownThisLoad) return;
+    if (!$('adminPortalView').classList.contains('hidden')) return;
+    const active = (Array.isArray(popups) ? popups : [])
+      .filter((p) => p && p.enabled && API.normalizeImageUrl(p.imageUrl));
+    if (active.length === 0) return;
+
+    state.popupShownThisLoad = true;
+    state.activePopups = active;
+    state.popupIndex = 0;
+
+    setTimeout(() => {
+      if (!$('adminPortalView').classList.contains('hidden')) return;
+      renderActivePopupSlide();
+      $('popupNoticeModal').classList.remove('hidden');
+      document.body.style.overflow = 'hidden';
+    }, 260);
+  }
+
+  function closePopupNotification() {
+    const modal = $('popupNoticeModal');
+    if (modal) modal.classList.add('hidden');
+    document.body.style.overflow = '';
+  }
+
+  function stepPopupSlide(delta) {
+    if (state.activePopups.length <= 1) return;
+    const len = state.activePopups.length;
+    state.popupIndex = (state.popupIndex + delta + len) % len;
+    renderActivePopupSlide();
+  }
+
+  function renderActivePopupSlide() {
+    const list = state.activePopups || [];
+    if (list.length === 0) {
+      closePopupNotification();
       return;
     }
+    const p = list[state.popupIndex] || list[0];
+    const imgUrl = API.normalizeImageUrl(p.imageUrl);
+    const safeLink = /^https?:\/\//i.test(String(p.linkUrl || '').trim()) ? String(p.linkUrl).trim() : '';
+    const openNewTab = p.newTab !== false;
 
-    el.classList.remove('hidden');
-    if (ad.slot === 'top') {
-      const pct = Math.min(100, Math.max(30, Number(ad.width) || 100));
-      el.style.width = pct + '%';
-      el.style.maxWidth = '100%';
-      el.style.height = Math.min(320, Math.max(50, Number(ad.height) || 110)) + 'px';
-    } else {
-      el.style.width = Math.min(380, Math.max(120, Number(ad.width) || 210)) + 'px';
-      el.style.height = Math.min(680, Math.max(120, Number(ad.height) || 360)) + 'px';
-    }
-    el.style.borderRadius = Math.max(0, Number(ad.borderRadius) || 0) + 'px';
-
-    const fit = ad.fit === 'contain' || ad.fit === 'fill' ? ad.fit : 'cover';
-    const badgeHtml = ad.badge ? `<span class="ad-badge">${escapeHtml(ad.badge)}</span>` : '';
-    const imgHtml = `<img src="${escapeHtml(url)}" alt="${escapeHtml(ad.altText || 'School Banner')}" style="object-fit:${fit};" />`;
-    const safeLink = /^https?:\/\//i.test(String(ad.linkUrl || '').trim()) ? String(ad.linkUrl).trim() : '';
+    const linkedWrap = $('popupNoticeImgLink');
+    const imgLinked = $('popupNoticeImgLinked');
+    const imgPlain = $('popupNoticeImgPlain');
+    const altTxt = p.title || p.badge || 'School notification';
 
     if (safeLink) {
-      el.innerHTML = `<a href="${escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer">${imgHtml}${badgeHtml}</a>`;
+      linkedWrap.href = safeLink;
+      if (openNewTab) {
+        linkedWrap.target = '_blank';
+        linkedWrap.rel = 'noopener noreferrer';
+      } else {
+        linkedWrap.removeAttribute('target');
+        linkedWrap.removeAttribute('rel');
+      }
+      imgLinked.src = imgUrl;
+      imgLinked.alt = altTxt;
+      linkedWrap.classList.remove('hidden');
+      imgPlain.classList.add('hidden');
     } else {
-      el.innerHTML = `<div class="ad-inner">${imgHtml}${badgeHtml}</div>`;
+      imgPlain.src = imgUrl;
+      imgPlain.alt = altTxt;
+      imgPlain.classList.remove('hidden');
+      linkedWrap.classList.add('hidden');
+    }
+
+    const badgeEl = $('popupNoticeBadge');
+    if (p.badge) {
+      badgeEl.textContent = p.badge;
+      badgeEl.classList.remove('hidden');
+    } else {
+      badgeEl.classList.add('hidden');
+    }
+
+    const titleEl = $('popupNoticeTitle');
+    const capEl = $('popupNoticeCaption');
+    const actBtn = $('popupNoticeActionBtn');
+    const footerEl = $('popupNoticeFooter');
+
+    if (p.title) {
+      titleEl.textContent = p.title;
+      titleEl.classList.remove('hidden');
+    } else {
+      titleEl.classList.add('hidden');
+    }
+
+    if (p.caption) {
+      capEl.textContent = p.caption;
+      capEl.classList.remove('hidden');
+    } else {
+      capEl.classList.add('hidden');
+    }
+
+    if (safeLink && p.buttonText) {
+      actBtn.href = safeLink;
+      actBtn.textContent = p.buttonText;
+      if (openNewTab) {
+        actBtn.target = '_blank';
+        actBtn.rel = 'noopener noreferrer';
+      } else {
+        actBtn.removeAttribute('target');
+        actBtn.removeAttribute('rel');
+      }
+      actBtn.classList.remove('hidden');
+    } else {
+      actBtn.classList.add('hidden');
+    }
+
+    const hasFooterContent = Boolean(p.title || p.caption || (safeLink && p.buttonText));
+    footerEl.classList.toggle('hidden', !hasFooterContent);
+
+    // Multi-popup controls
+    const multi = list.length > 1;
+    $('popupNoticePrevBtn').classList.toggle('hidden', !multi);
+    $('popupNoticeNextBtn').classList.toggle('hidden', !multi);
+    const counterEl = $('popupNoticeCounter');
+    counterEl.classList.toggle('hidden', !multi);
+    if (multi) counterEl.textContent = `${state.popupIndex + 1} / ${list.length}`;
+
+    const dotsWrap = $('popupNoticeDots');
+    dotsWrap.classList.toggle('hidden', !multi);
+    if (multi) {
+      dotsWrap.innerHTML = list.map((_, idx) =>
+        `<button type="button" class="popup-notice-dot ${idx === state.popupIndex ? 'active' : ''}" data-pop-dot="${idx}" aria-label="Show notification ${idx + 1}"></button>`
+      ).join('');
+      dotsWrap.querySelectorAll('[data-pop-dot]').forEach((dot) => {
+        dot.addEventListener('click', () => {
+          state.popupIndex = Number(dot.getAttribute('data-pop-dot')) || 0;
+          renderActivePopupSlide();
+        });
+      });
     }
   }
 
@@ -679,14 +807,29 @@
     $('feedbackLabel').textContent = tr('feedbackLabel', s.feedbackLabel || 'Main Feedback');
     $('mainFeedback').placeholder = tr('feedbackPlaceholder', s.feedbackPlaceholder || '');
     $('starterLabel').textContent = tr('starterLabel', s.starterLabel || 'Quick sparks — tap to add:');
-    $('submitButtonText').textContent = isFbForm ? tr('submitButtonText', s.submitButtonText || 'Submit Feedback') : uiT('otherSubmitBtn');
+    const fm = (af && af.messages && typeof af.messages === 'object') ? af.messages : {};
+    $('submitButtonText').textContent = (fm.submitButtonText && fm.submitButtonText.trim())
+      ? fm.submitButtonText.trim()
+      : (isFbForm ? tr('submitButtonText', s.submitButtonText || 'Submit Feedback') : uiT('otherSubmitBtn'));
     $('clearFormBtn').textContent = tr('clearFormBtnText', s.clearFormBtnText || 'Clear Form');
-    $('submitNote').textContent = isFbForm ? tr('submitNote', s.submitNote || '') : uiT('otherSubmitNote');
+    $('submitNote').textContent = (fm.submitNote && fm.submitNote.trim())
+      ? fm.submitNote.trim()
+      : (isFbForm ? tr('submitNote', s.submitNote || '') : uiT('otherSubmitNote'));
     if ($('politeSubmitText')) $('politeSubmitText').textContent = isFbForm ? uiT('politeSubmitText') : uiT('otherPoliteSubmitText');
-    $('thankYouEyebrow').textContent = isFbForm ? tr('thankYouEyebrow', s.thankYouEyebrow || 'Feedback Received') : uiT('otherTyEyebrow');
-    $('thankYouTitle').textContent = isFbForm ? tr('thankYouTitle', s.thankYouTitle || '') : uiT('otherTyTitle');
-    $('thankYouMessage').textContent = isFbForm ? tr('thankYouMessage', s.thankYouMessage || '') : uiT('otherTyMessage');
-    if ($('thankYouSmileText')) $('thankYouSmileText').textContent = isFbForm ? uiT('tySmileText') : uiT('otherTySmileText');
+    $('thankYouEyebrow').textContent = (fm.thankYouEyebrow && fm.thankYouEyebrow.trim())
+      ? fm.thankYouEyebrow.trim()
+      : (isFbForm ? tr('thankYouEyebrow', s.thankYouEyebrow || 'Feedback Received') : uiT('otherTyEyebrow'));
+    $('thankYouTitle').textContent = (fm.thankYouTitle && fm.thankYouTitle.trim())
+      ? fm.thankYouTitle.trim()
+      : (isFbForm ? tr('thankYouTitle', s.thankYouTitle || '') : uiT('otherTyTitle'));
+    $('thankYouMessage').textContent = (fm.thankYouMessage && fm.thankYouMessage.trim())
+      ? fm.thankYouMessage.trim()
+      : (isFbForm ? tr('thankYouMessage', s.thankYouMessage || '') : uiT('otherTyMessage'));
+    if ($('thankYouSmileText')) {
+      $('thankYouSmileText').textContent = (fm.smileText && fm.smileText.trim())
+        ? fm.smileText.trim()
+        : (isFbForm ? uiT('tySmileText') : uiT('otherTySmileText'));
+    }
     $('thankYouRefLabel').textContent = tr('thankYouRefLabel', s.thankYouRefLabel || 'Reference ID');
     $('submitAnotherBtn').textContent = tr('thankYouAnotherBtn', s.thankYouAnotherBtn || 'Submit Another Response');
 
@@ -787,11 +930,8 @@
       animateCountUp($('visitorCountValue'), s.visitorCount || 0);
     }
 
-    // Ads
-    const ads = Array.isArray(config.ads) ? config.ads : [];
-    renderAdSlot($('adSlotTop'), ads.find((a) => a.slot === 'top'));
-    renderAdSlot($('adSlotLeft'), ads.find((a) => a.slot === 'left'));
-    renderAdSlot($('adSlotRight'), ads.find((a) => a.slot === 'right'));
+    // Popup Notifications (shows once on link open / page refresh)
+    maybeShowPopupNotifications(Array.isArray(config.ads) ? config.ads : []);
 
     // Dynamic Classes dropdown
     renderClassDropdown(config.classes || [], tr('classPlaceholder', s.classPlaceholder || 'Select class / grade'));
@@ -838,8 +978,9 @@
       `;
     }
 
-    // Admissions 2027-28 Interactive Showcase & QR Codes
-    renderAdmissionsShowcase(s, config.admissionItems || []);
+    // Dynamic Admin-Built Banners, Sliders, Custom Buttons & QR Sections
+    const spotlightsList = Array.isArray(config.spotlights) ? config.spotlights : [];
+    renderDynamicSpotlights(s, spotlightsList);
 
     updateProgressBar();
     updateLiveSummary();
@@ -906,6 +1047,291 @@
   /* --------------------------------------------------------------------------
    * Admissions Open 2027-28 Interactive Showcase, Photo Carousel & QR Codes
    * ------------------------------------------------------------------------ */
+  function cloneSpotlightsArray(list) {
+    return (Array.isArray(list) ? list : []).map((sec) => ({
+      id: sec.id || ('sec_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5)),
+      enabled: sec.enabled !== false,
+      placement: sec.placement || 'below-hero',
+      theme: sec.theme || 'amber',
+      defaultExpanded: Boolean(sec.defaultExpanded),
+      teaserTitle: sec.teaserTitle !== undefined ? String(sec.teaserTitle) : (sec.title || ''),
+      teaserSub: sec.teaserSub !== undefined ? String(sec.teaserSub) : '',
+      viewLabel: sec.viewLabel || 'View',
+      hideLabel: sec.hideLabel || 'Hide',
+      badge: sec.badge || '',
+      title: sec.title || '',
+      subtitle: sec.subtitle || '',
+      highlights: sec.highlights || '',
+      datesLabel: sec.datesLabel || '',
+      helpline: sec.helpline || '',
+      autoPlay: sec.autoPlay !== false,
+      sliderHeight: Math.min(520, Math.max(150, Number(sec.sliderHeight) || 280)),
+      qrTitle: sec.qrTitle || '',
+      qrSub: sec.qrSub || '',
+      photos: Array.isArray(sec.photos) ? sec.photos.map((p) => Object.assign({}, p)) : [],
+      buttons: Array.isArray(sec.buttons) ? sec.buttons.map((b) => Object.assign({}, b)) : [],
+      qrs: Array.isArray(sec.qrs) ? sec.qrs.map((q) => Object.assign({}, q)) : []
+    }));
+  }
+
+  function clearSpotlightTimers() {
+    (state.spotlightTimers || []).forEach((t) => clearInterval(t));
+    state.spotlightTimers = [];
+  }
+
+  function renderDynamicSpotlights(settings, spotlights) {
+    clearSpotlightTimers();
+    const legacy = $('admissionsShowcase');
+    if (legacy) legacy.classList.add('hidden');
+
+    const slotBelow = $('admissionsSlotBelowHero');
+    const slotFooter = $('admissionsSlotAboveFooter');
+    if (slotBelow) slotBelow.innerHTML = '';
+    if (slotFooter) slotFooter.innerHTML = '';
+
+    const visibleSecs = (Array.isArray(spotlights) ? spotlights : []).filter((sec) => sec && sec.enabled !== false && sec.placement !== 'hidden');
+
+    // Update header shortcut button (hides automatically if all banner sections are deleted/hidden!)
+    const hdrBtn = $('headerAdmissionsBtn');
+    const showHdr = visibleSecs.length > 0 && settings.admissionsShowHeaderBtn !== false;
+    if (hdrBtn) hdrBtn.classList.toggle('hidden', !showHdr);
+    if ($('headerAdmissionsBtnLabel')) {
+      const customLbl = String(settings.admissionsHeaderBtnLabel || '').trim();
+      $('headerAdmissionsBtnLabel').textContent = (!customLbl || customLbl === 'Admissions 2027–28')
+        ? (visibleSecs[0] && visibleSecs[0].id !== 'sec_admissions_default' ? (visibleSecs[0].badge || visibleSecs[0].title || 'Highlights') : tr('admissionsHeaderBtnLabel', 'Admissions 2027–28'))
+        : customLbl;
+    }
+
+    if (visibleSecs.length === 0) return;
+
+    const icons = ['🎓', '🏫', '🏆', '📚', '🎨', '✨'];
+
+    visibleSecs.forEach((sec, sIdx) => {
+      const isLegacyAdm = sec.id === 'sec_admissions_default';
+      const theme = ['amber', 'navy', 'emerald', 'purple', 'white'].includes(sec.theme) ? sec.theme : 'amber';
+      const collapsed = !sec.defaultExpanded;
+      const viewLbl = (sec.viewLabel && sec.viewLabel !== 'View') ? sec.viewLabel : uiT('admView');
+      const hideLbl = (sec.hideLabel && sec.hideLabel !== 'Hide') ? sec.hideLabel : uiT('admHide');
+
+      const rawTeaserTitle = String(sec.teaserTitle || sec.badge || sec.title || '').trim();
+      const rawTeaserSub = String(sec.teaserSub || '').trim();
+      const teaserTitle = (isLegacyAdm && rawTeaserTitle === 'Admissions Open • Session 2027–28')
+        ? tr('admissionsBadge', rawTeaserTitle) : rawTeaserTitle;
+      const teaserSub = (isLegacyAdm && (!rawTeaserSub || rawTeaserSub === 'Tap to view photos & registration QR codes'))
+        ? uiT('admTeaserSub') : rawTeaserSub;
+
+      const secBadge = (isLegacyAdm && sec.badge === 'Admissions Open • Session 2027–28') ? tr('admissionsBadge', sec.badge) : sec.badge;
+      const secTitle = (isLegacyAdm && sec.title === 'Admissions Open for Session 2027–28') ? tr('admissionsTitle', sec.title) : sec.title;
+      const secSub = isLegacyAdm ? tr('admissionsSubtitle', sec.subtitle || '') : (sec.subtitle || '');
+      const highlightsRaw = isLegacyAdm ? tr('admissionsHighlights', sec.highlights || '') : (sec.highlights || '');
+      const highlights = String(highlightsRaw).split('|').map((h) => h.trim()).filter(Boolean);
+      const datesText = isLegacyAdm ? tr('admissionsDatesLabel', sec.datesLabel || '') : (sec.datesLabel || '');
+      const helpText = isLegacyAdm ? tr('admissionsHelpline', sec.helpline || '') : (sec.helpline || '');
+
+      const photos = (sec.photos || []).filter((p) => p && p.enabled !== false);
+      const buttons = (sec.buttons || []).filter((b) => b && b.enabled !== false && /^https?:\/\//i.test(String(b.url || '').trim()));
+      const qrs = (sec.qrs || []).filter((q) => q && q.enabled !== false);
+      const slH = Math.min(520, Math.max(150, Number(sec.sliderHeight) || 280));
+
+      const slidesHtml = photos.map((p, pIdx) => {
+        const pt = (isLegacyAdm && I18N) ? I18N.tAdmissionItem(p, state.lang) : p;
+        const src = API.normalizeImageUrl(p.imageUrl);
+        const badgeHtml = pt.badge ? `<span class="adm-slide-badge">${escapeHtml(pt.badge)}</span>` : '';
+        if (src) {
+          return `
+            <div class="adm-slide" style="height:${slH}px;" data-sp-slide="${pIdx}" role="button" tabindex="0" aria-label="${escapeHtml(pt.title || 'Slide')}">
+              <img src="${escapeHtml(src)}" alt="${escapeHtml(pt.title || 'Banner photo')}" />
+              ${badgeHtml}
+              ${(pt.title || pt.caption) ? `<div class="adm-slide-overlay"><h4>${escapeHtml(pt.title || '')}</h4><p>${escapeHtml(pt.caption || '')}</p></div>` : ''}
+            </div>
+          `;
+        }
+        return `
+          <div class="adm-slide" style="height:${slH}px;" data-sp-slide="${pIdx}" role="button" tabindex="0" aria-label="${escapeHtml(pt.title || 'Slide')}">
+            <div class="adm-slide-poster adm-poster-theme-${pIdx % 3}">
+              ${badgeHtml}
+              <div class="adm-poster-icon" aria-hidden="true">${icons[pIdx % icons.length]}</div>
+              <h4 class="adm-poster-title">${escapeHtml(pt.title || secTitle || '')}</h4>
+              <p class="adm-poster-desc">${escapeHtml(pt.caption || '')}</p>
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const btnsHtml = buttons.map((b) => {
+        const clsMap = { amber: 'btn-sp-amber', navy: 'btn-sp-navy', emerald: 'btn-sp-emerald', outline: 'btn-sp-outline' };
+        const cls = clsMap[b.style] || 'btn-sp-amber';
+        const tgt = b.newTab === false ? '' : ' target="_blank" rel="noopener noreferrer"';
+        return `<a href="${escapeHtml(b.url)}" class="${cls}"${tgt}>${escapeHtml(b.label || 'Open Link')}</a>`;
+      }).join('');
+
+      const qrsHtml = qrs.map((qr, qIdx) => {
+        const qt = (isLegacyAdm && I18N) ? I18N.tAdmissionItem(qr, state.lang) : qr;
+        const imgSrc = qr.qrMode === 'upload' && API.normalizeImageUrl(qr.imageUrl)
+          ? API.normalizeImageUrl(qr.imageUrl)
+          : API.buildQrImageUrl(qr.linkUrl, 280);
+        const sz = Math.min(240, Math.max(110, Number(qr.qrSize) || 170));
+        const safeLink = /^https?:\/\//i.test(String(qr.linkUrl || '').trim()) ? String(qr.linkUrl).trim() : '';
+        return `
+          <div class="qr-card">
+            ${qt.badge ? `<span class="qr-card-badge">${escapeHtml(qt.badge)}</span>` : ''}
+            ${imgSrc ? `<button type="button" class="qr-img-btn" data-sp-qr="${qIdx}" aria-label="${escapeHtml(qt.title || 'QR')}"><img src="${escapeHtml(imgSrc)}" alt="QR" style="width:${sz}px;height:${sz}px;" /></button>` : ''}
+            <h4 class="qr-card-title">${escapeHtml(qt.title || '')}</h4>
+            ${qt.caption ? `<p class="qr-card-caption">${escapeHtml(qt.caption)}</p>` : ''}
+            <div class="qr-card-actions">
+              ${imgSrc ? `<button type="button" class="btn-secondary-outline" data-sp-qr="${qIdx}">${escapeHtml(uiT('zoomQr'))}</button>` : ''}
+              ${safeLink ? `<a href="${escapeHtml(safeLink)}" target="_blank" rel="noopener noreferrer" class="btn-primary-solid">${escapeHtml(qt.buttonText || uiT('openRegLink'))}</a>` : ''}
+            </div>
+          </div>
+        `;
+      }).join('');
+
+      const card = document.createElement('section');
+      card.className = `admissions-card dyn-spotlight-card sp-theme-${theme} ${collapsed ? 'is-collapsed' : ''}`;
+      card.id = 'sp-card-' + sec.id;
+      card.setAttribute('aria-label', secTitle || teaserTitle || 'School Banner');
+
+      card.innerHTML = `
+        <button type="button" class="adm-teaser-toggle" aria-expanded="${!collapsed}" data-view-lbl="${escapeHtml(viewLbl)}" data-hide-lbl="${escapeHtml(hideLbl)}">
+          <div class="adm-teaser-left">
+            <span class="adm-teaser-dot" aria-hidden="true"></span>
+            <div class="adm-teaser-text">
+              <strong>${escapeHtml(teaserTitle || 'School Spotlight')}</strong>
+              ${teaserSub ? `<span>${escapeHtml(teaserSub)}</span>` : ''}
+            </div>
+          </div>
+          <span class="adm-teaser-pill">
+            <span class="sp-toggle-label">${escapeHtml(collapsed ? viewLbl : hideLbl)}</span>
+            <span class="adm-teaser-chevron" aria-hidden="true">▾</span>
+          </span>
+        </button>
+
+        <div class="adm-expand-body">
+          ${(secBadge || secTitle || secSub || highlights.length > 0) ? `
+            <div class="adm-header">
+              ${secBadge ? `<span class="adm-badge">${escapeHtml(secBadge)}</span>` : ''}
+              ${secTitle ? `<h2 class="adm-title">${escapeHtml(secTitle)}</h2>` : ''}
+              ${secSub ? `<p class="adm-subtitle">${escapeHtml(secSub)}</p>` : ''}
+              ${highlights.length > 0 ? `<div class="adm-highlights">${highlights.map((h) => `<span class="adm-hl-pill">✓ ${escapeHtml(h)}</span>`).join('')}</div>` : ''}
+            </div>
+          ` : ''}
+
+          ${photos.length > 0 ? `
+            <div class="adm-carousel-wrap">
+              <div class="adm-carousel-stage">
+                <div class="adm-carousel-track">${slidesHtml}</div>
+                ${photos.length > 1 ? '<button type="button" class="adm-nav-btn adm-prev" aria-label="Previous slide">‹</button><button type="button" class="adm-nav-btn adm-next" aria-label="Next slide">›</button>' : ''}
+                <span class="adm-zoom-hint">${escapeHtml(uiT('zoomHint'))}</span>
+              </div>
+              ${photos.length > 1 ? `<div class="adm-dots">${photos.map((_, di) => `<button type="button" class="adm-dot ${di === 0 ? 'active' : ''}" data-dot="${di}" aria-label="Slide ${di + 1}"></button>`).join('')}</div>` : ''}
+            </div>
+          ` : ''}
+
+          ${(datesText || helpText || btnsHtml) ? `
+            <div class="adm-info-bar">
+              ${(datesText || helpText) ? `
+                <div class="adm-info-items">
+                  ${datesText ? `<div class="adm-info-pill"><span>📅</span><span>${escapeHtml(datesText)}</span></div>` : ''}
+                  ${helpText ? `<div class="adm-info-pill"><span>📞</span><span>${escapeHtml(helpText)}</span></div>` : ''}
+                </div>
+              ` : '<div></div>'}
+              ${btnsHtml ? `<div class="sp-buttons-row">${btnsHtml}</div>` : ''}
+            </div>
+          ` : ''}
+
+          ${qrs.length > 0 ? `
+            <div class="adm-qr-section">
+              ${(sec.qrTitle || sec.qrSub) ? `
+                <div class="adm-qr-head">
+                  ${sec.qrTitle ? `<h3 class="adm-qr-title">${escapeHtml(isLegacyAdm ? tr('admissionsQrSectionTitle', sec.qrTitle) : sec.qrTitle)}</h3>` : ''}
+                  ${sec.qrSub ? `<p class="adm-qr-sub">${escapeHtml(isLegacyAdm ? tr('admissionsQrSectionSub', sec.qrSub) : sec.qrSub)}</p>` : ''}
+                </div>
+              ` : ''}
+              <div class="adm-qr-grid">${qrsHtml}</div>
+            </div>
+          ` : ''}
+        </div>
+      `;
+
+      const targetSlot = sec.placement === 'above-footer' ? slotFooter : slotBelow;
+      if (targetSlot) targetSlot.appendChild(card);
+
+      // Teaser collapse/expand
+      const toggleBtn = card.querySelector('.adm-teaser-toggle');
+      const toggleLbl = card.querySelector('.sp-toggle-label');
+      if (toggleBtn) {
+        toggleBtn.addEventListener('click', () => {
+          const nowCollapsed = !card.classList.contains('is-collapsed');
+          card.classList.toggle('is-collapsed', nowCollapsed);
+          toggleBtn.setAttribute('aria-expanded', String(!nowCollapsed));
+          if (toggleLbl) toggleLbl.textContent = nowCollapsed ? viewLbl : hideLbl;
+        });
+      }
+
+      // Independent slider controls + swipe + auto-play
+      if (photos.length > 0) {
+        const track = card.querySelector('.adm-carousel-track');
+        const dots = card.querySelectorAll('.adm-dot');
+        const stage = card.querySelector('.adm-carousel-stage');
+        let idx = 0;
+        const go = (n) => {
+          idx = (n + photos.length) % photos.length;
+          if (track) track.style.transform = `translateX(-${idx * 100}%)`;
+          dots.forEach((d, di) => d.classList.toggle('active', di === idx));
+        };
+        const prevBtn = card.querySelector('.adm-prev');
+        const nextBtn = card.querySelector('.adm-next');
+        if (prevBtn) prevBtn.addEventListener('click', () => go(idx - 1));
+        if (nextBtn) nextBtn.addEventListener('click', () => go(idx + 1));
+        dots.forEach((d) => d.addEventListener('click', () => go(Number(d.getAttribute('data-dot')))));
+
+        card.querySelectorAll('[data-sp-slide]').forEach((sl) => {
+          const pIdx = Number(sl.getAttribute('data-sp-slide'));
+          const pObj = photos[pIdx];
+          const openIt = () => {
+            if (pObj.linkUrl && /^https?:\/\//i.test(pObj.linkUrl)) {
+              window.open(pObj.linkUrl, '_blank', 'noopener,noreferrer');
+            } else {
+              openPhotoLightbox(pObj, pIdx);
+            }
+          };
+          sl.addEventListener('click', openIt);
+          sl.addEventListener('keydown', (ev) => { if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); openIt(); } });
+        });
+
+        let touchX = 0;
+        if (stage) {
+          stage.addEventListener('touchstart', (ev) => { touchX = ev.touches[0].clientX; }, { passive: true });
+          stage.addEventListener('touchend', (ev) => {
+            const dx = ev.changedTouches[0].clientX - touchX;
+            if (Math.abs(dx) > 45 && photos.length > 1) go(dx < 0 ? idx + 1 : idx - 1);
+          }, { passive: true });
+        }
+
+        if (photos.length > 1 && sec.autoPlay !== false) {
+          let timer = setInterval(() => { if (!card.classList.contains('is-collapsed')) go(idx + 1); }, 4500 + (sIdx * 400));
+          state.spotlightTimers.push(timer);
+          if (stage) {
+            stage.addEventListener('mouseenter', () => clearInterval(timer));
+            stage.addEventListener('mouseleave', () => {
+              timer = setInterval(() => { if (!card.classList.contains('is-collapsed')) go(idx + 1); }, 4500 + (sIdx * 400));
+              state.spotlightTimers.push(timer);
+            });
+          }
+        }
+      }
+
+      // QR Zoom handlers
+      card.querySelectorAll('[data-sp-qr]').forEach((btn) => {
+        btn.addEventListener('click', () => {
+          const qr = qrs[Number(btn.getAttribute('data-sp-qr'))];
+          if (qr) openQrZoomModal(qr);
+        });
+      });
+    });
+  }
+
+  /* Keep legacy shim unused-safe */
   function renderAdmissionsShowcase(settings, items) {
     const showcase = $('admissionsShowcase');
     const hdrBtn = $('headerAdmissionsBtn');
@@ -1889,6 +2315,7 @@
   }
 
   function showAdminPortal() {
+    closePopupNotification();
     $('publicPortalView').classList.add('hidden');
     $('topMarquee').classList.add('hidden');
     $('siteHeader').classList.add('hidden');
@@ -1968,6 +2395,7 @@
       state.draftQuestions = (cleanDash.questions || []).map((q) => Object.assign({}, q, { options: (q.options || []).slice() }));
       state.draftAds = (cleanDash.ads || []).map((a) => Object.assign({}, a));
       state.draftAdmissionItems = (cleanDash.admissionItems || []).map((item) => Object.assign({}, item));
+      state.draftSpotlights = cloneSpotlightsArray(cleanDash.spotlights || []);
 
       $('adminWelcomeText').textContent = `Signed in as ${state.admin.displayName || state.admin.adminId} (${state.admin.adminId})`;
       $('adminDemoBadge').classList.toggle('hidden', !(cleanDash.demoMode || API.isDemoMode()));
@@ -1975,7 +2403,7 @@
       renderResponsesTab();
       renderFormsManager();
       populateBrandingForm(cleanDash.settings || {});
-      populateAdmissionsTab(cleanDash.settings || {});
+      populateSpotlightsTab(cleanDash.settings || {});
       populateMarqueeForm(cleanDash.settings || {});
       renderAdsEditor();
       renderClassesManager();
@@ -2506,13 +2934,18 @@
     const name = $('newFormNameInput').value.trim();
     const description = $('newFormDescInput').value.trim();
     const status = $('newFormStatusSelect').value;
+    const messages = {
+      submitButtonText: $('newFormSubmitText') ? $('newFormSubmitText').value.trim() : '',
+      thankYouTitle: $('newFormThankYouTitle') ? $('newFormThankYouTitle').value.trim() : '',
+      thankYouMessage: $('newFormThankYouMsg') ? $('newFormThankYouMsg').value.trim() : ''
+    };
     if (!name) return;
 
     const btn = $('createFormBtn');
     btn.disabled = true;
     btn.textContent = 'Creating Form & Sheet...';
     try {
-      const res = await API.adminCreateForm({ name, description, status });
+      const res = await API.adminCreateForm({ name, description, status, messages });
       if (!res || !res.ok) throw new Error((res && res.error) || 'Could not create form.');
       state.dashboard.forms = res.data.forms;
       $('createFormForm').reset();
@@ -2544,6 +2977,11 @@
     $('fqEditorTitle').textContent = `Form Builder — "${f.name}"`;
     $('fqEditorSub').textContent = `Add, customize, reorder, or delete any section for this form. Saving syncs only the "${f.sheetName}" Google Sheet tab.`;
     $('saveQuestionsBtn').textContent = `Save Form "${f.name}"`;
+    const fm = (f.messages && typeof f.messages === 'object') ? f.messages : {};
+    FORM_MESSAGE_KEYS.forEach((k) => {
+      const el = $('fq-msg-' + k);
+      if (el) el.value = fm[k] || '';
+    });
     $('formQuestionsEditorCard').classList.remove('hidden');
     renderFormSectionsBuilder();
     if (shouldScroll) {
@@ -2906,248 +3344,440 @@
   /* --------------------------------------------------------------------------
    * Admin Tab: Admissions 2027-28 & QR Codes
    * ------------------------------------------------------------------------ */
-  function populateAdmissionsTab(settings) {
-    ADMISSIONS_SETTING_KEYS.forEach((key) => {
-      const el = $('adm-set-' + key);
-      if (!el) return;
-      if (el.type === 'checkbox') el.checked = settings[key] !== false && Boolean(settings[key]);
-      else el.value = settings[key] !== undefined && settings[key] !== null ? String(settings[key]) : '';
-    });
-    renderAdmissionItemsEditors();
+  /* --------------------------------------------------------------------------
+   * Admin Tab: Banners, Sliders, Custom Buttons & Sections Builder
+   * ------------------------------------------------------------------------ */
+  function populateSpotlightsTab(settings) {
+    if ($('sp-hdr-show')) $('sp-hdr-show').checked = settings.admissionsShowHeaderBtn !== false;
+    if ($('sp-hdr-label')) $('sp-hdr-label').value = settings.admissionsHeaderBtnLabel || '';
+    renderSpotlightsEditor();
   }
 
-  function renderAdmissionItemsEditors() {
-    const photos = [];
-    const qrs = [];
-    state.draftAdmissionItems.forEach((item, realIdx) => {
-      if (item.kind === 'qr') qrs.push({ item, realIdx });
-      else photos.push({ item, realIdx });
-    });
+  function handleAddSpotlightSection() {
+    const newSec = {
+      id: 'sec_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+      enabled: true,
+      placement: 'below-hero',
+      theme: 'navy',
+      defaultExpanded: false,
+      teaserTitle: 'New Announcement / Gallery',
+      teaserSub: 'Tap to view photos & details',
+      viewLabel: 'View',
+      hideLabel: 'Hide',
+      badge: 'Highlight',
+      title: 'New Custom Section',
+      subtitle: 'Add a short description, slider photos, custom buttons with links, and optional QR codes.',
+      highlights: '',
+      datesLabel: '',
+      helpline: '',
+      autoPlay: true,
+      sliderHeight: 280,
+      qrTitle: '',
+      qrSub: '',
+      photos: [],
+      buttons: [],
+      qrs: []
+    };
+    state.draftSpotlights.push(newSec);
+    renderSpotlightsEditor();
+    showToast('New section created! Add slider photos, buttons & click "Save All Banners & Sections".', 'success');
+  }
 
-    // Photos editor
-    const pWrap = $('admPhotosEditorList');
-    if (photos.length === 0) {
-      pWrap.innerHTML = '<div class="empty-state">No photo slides yet. Click "+ Add Photo Slide".</div>';
-    } else {
-      pWrap.innerHTML = photos.map(({ item, realIdx }, pos) => {
-        const src = API.normalizeImageUrl(item.imageUrl);
-        return `
-          <div class="q-builder-card">
-            <div class="q-builder-head">
-              <span class="q-builder-tag">Slide ${pos + 1}</span>
-              <div class="manager-row-actions">
-                <label class="icon-btn" style="gap:5px;"><input type="checkbox" data-adm-en="${realIdx}" ${item.enabled !== false ? 'checked' : ''} /> Visible</label>
-                <button type="button" class="icon-btn" data-adm-move="${realIdx}" data-dir="-1" ${pos === 0 ? 'disabled' : ''}>↑</button>
-                <button type="button" class="icon-btn" data-adm-move="${realIdx}" data-dir="1" ${pos === photos.length - 1 ? 'disabled' : ''}>↓</button>
-                <button type="button" class="icon-btn danger" data-adm-del="${realIdx}">Delete</button>
-              </div>
-            </div>
-            <div class="form-grid-3">
-              <div class="field-group"><label class="field-label">Slide Title</label><input type="text" class="text-input" data-adm-f="title" data-idx="${realIdx}" value="${escapeHtml(item.title || '')}" /></div>
-              <div class="field-group"><label class="field-label">Badge Label</label><input type="text" class="text-input" data-adm-f="badge" data-idx="${realIdx}" value="${escapeHtml(item.badge || '')}" placeholder="Session 2027–28" /></div>
-              <div class="field-group"><label class="field-label">Caption</label><input type="text" class="text-input" data-adm-f="caption" data-idx="${realIdx}" value="${escapeHtml(item.caption || '')}" /></div>
-            </div>
-            <div class="form-grid-2">
-              <div class="field-group">
-                <label class="field-label">Photo URL (or Google Drive share link)</label>
-                <input type="url" class="text-input" data-adm-f="imageUrl" data-idx="${realIdx}" value="${escapeHtml(item.imageUrl || '')}" placeholder="https://..." />
-                <div class="upload-row">
-                  <label class="btn-secondary-outline btn-sm upload-btn">
-                    Upload Photo
-                    <input type="file" accept="image/*" data-adm-upload="${realIdx}" hidden />
-                  </label>
-                  <button type="button" class="btn-danger-soft btn-sm" data-adm-clear-img="${realIdx}">Use Default Poster</button>
-                </div>
-              </div>
-              <div class="adm-editor-preview" id="adm-prev-${realIdx}">
-                ${src ? `<img src="${escapeHtml(src)}" alt="Slide preview" />` : '<span class="muted-note">Using built-in Admissions 2027–28 styled poster</span>'}
-              </div>
-            </div>
-          </div>
-        `;
-      }).join('');
+  function renderSpotlightsEditor() {
+    const wrap = $('spotlightsEditorList');
+    if (!wrap) return;
+    if (state.draftSpotlights.length === 0) {
+      wrap.innerHTML = '<div class="admin-card empty-state">No banner sections on the portal yet. Click <strong>+ Create New Section</strong> above to build any banner, photo slider, button bar, or QR section!</div>';
+      return;
     }
 
-    // QR Codes editor
-    const qWrap = $('admQrEditorList');
-    if (qrs.length === 0) {
-      qWrap.innerHTML = '<div class="empty-state">No QR codes yet. Click "+ Add QR Code".</div>';
-    } else {
-      qWrap.innerHTML = qrs.map(({ item, realIdx }, pos) => {
-        const isUpload = item.qrMode === 'upload';
-        const previewSrc = isUpload && API.normalizeImageUrl(item.imageUrl)
-          ? API.normalizeImageUrl(item.imageUrl)
-          : API.buildQrImageUrl(item.linkUrl, 220);
-        return `
-          <div class="q-builder-card">
-            <div class="q-builder-head">
-              <span class="q-builder-tag">QR Code ${pos + 1}</span>
-              <div class="manager-row-actions">
-                <label class="icon-btn" style="gap:5px;"><input type="checkbox" data-adm-en="${realIdx}" ${item.enabled !== false ? 'checked' : ''} /> Visible</label>
-                <button type="button" class="icon-btn" data-adm-move="${realIdx}" data-dir="-1" ${pos === 0 ? 'disabled' : ''}>↑</button>
-                <button type="button" class="icon-btn" data-adm-move="${realIdx}" data-dir="1" ${pos === qrs.length - 1 ? 'disabled' : ''}>↓</button>
-                <button type="button" class="icon-btn danger" data-adm-del="${realIdx}">Delete</button>
+    wrap.innerHTML = state.draftSpotlights.map((sec, sIdx) => {
+      const isMin = state.minimizedSpotlightIds.has(sec.id);
+      const photos = sec.photos || [];
+      const buttons = sec.buttons || [];
+      const qrs = sec.qrs || [];
+
+      const photosHtml = photos.length === 0
+        ? '<p class="muted-note">No slider photos yet. Click "+ Add Slider Photo" to add as many as you want!</p>'
+        : photos.map((p, pIdx) => {
+            const src = API.normalizeImageUrl(p.imageUrl);
+            return `
+              <div class="q-builder-card" style="background:#ffffff;">
+                <div class="q-builder-head">
+                  <span class="q-builder-tag">Slide ${pIdx + 1}</span>
+                  <div class="manager-row-actions">
+                    <label class="icon-btn" style="gap:4px;"><input type="checkbox" data-sp-p-en="${sIdx}:${pIdx}" ${p.enabled !== false ? 'checked' : ''} /> Visible</label>
+                    <button type="button" class="icon-btn" data-sp-p-move="${sIdx}:${pIdx}" data-dir="-1" ${pIdx === 0 ? 'disabled' : ''}>↑</button>
+                    <button type="button" class="icon-btn" data-sp-p-move="${sIdx}:${pIdx}" data-dir="1" ${pIdx === photos.length - 1 ? 'disabled' : ''}>↓</button>
+                    <button type="button" class="icon-btn danger" data-sp-p-del="${sIdx}:${pIdx}">Delete</button>
+                  </div>
+                </div>
+                <div class="form-grid-3">
+                  <div class="field-group"><label class="field-label">Slide Title</label><input type="text" class="text-input" data-sp-p-f="title" data-loc="${sIdx}:${pIdx}" value="${escapeHtml(p.title || '')}" /></div>
+                  <div class="field-group"><label class="field-label">Badge</label><input type="text" class="text-input" data-sp-p-f="badge" data-loc="${sIdx}:${pIdx}" value="${escapeHtml(p.badge || '')}" /></div>
+                  <div class="field-group"><label class="field-label">Caption</label><input type="text" class="text-input" data-sp-p-f="caption" data-loc="${sIdx}:${pIdx}" value="${escapeHtml(p.caption || '')}" /></div>
+                </div>
+                <div class="form-grid-2">
+                  <div class="field-group">
+                    <label class="field-label">Image URL / Drive link</label>
+                    <input type="url" class="text-input" data-sp-p-f="imageUrl" data-loc="${sIdx}:${pIdx}" value="${escapeHtml(p.imageUrl || '')}" placeholder="https://..." />
+                    <input type="url" class="text-input" style="margin-top:6px;" data-sp-p-f="linkUrl" data-loc="${sIdx}:${pIdx}" value="${escapeHtml(p.linkUrl || '')}" placeholder="Optional click link URL (https://...)" />
+                    <div class="upload-row">
+                      <label class="btn-secondary-outline btn-sm upload-btn">Upload Photo<input type="file" accept="image/*" data-sp-p-upload="${sIdx}:${pIdx}" hidden /></label>
+                      <button type="button" class="btn-danger-soft btn-sm" data-sp-p-clear="${sIdx}:${pIdx}">Clear Image</button>
+                    </div>
+                  </div>
+                  <div class="adm-editor-preview">${src ? `<img src="${escapeHtml(src)}" alt="Preview" />` : '<span class="muted-note">Styled poster shown until photo uploaded</span>'}</div>
+                </div>
+              </div>
+            `;
+          }).join('');
+
+      const btnsHtml = buttons.length === 0
+        ? '<p class="muted-note">No custom buttons yet. Add buttons with links (e.g. Register Now, View Circular, Download PDF).</p>'
+        : buttons.map((b, bIdx) => `
+            <div class="manager-row" style="background:#ffffff;">
+              <div class="form-grid-4" style="flex:1 1 100%;">
+                <input type="text" class="text-input" data-sp-b-f="label" data-loc="${sIdx}:${bIdx}" value="${escapeHtml(b.label || '')}" placeholder="Button Text" />
+                <input type="url" class="text-input" data-sp-b-f="url" data-loc="${sIdx}:${bIdx}" value="${escapeHtml(b.url || '')}" placeholder="https://target-link..." />
+                <select class="select-input" data-sp-b-f="style" data-loc="${sIdx}:${bIdx}">
+                  <option value="amber" ${b.style === 'amber' ? 'selected' : ''}>Style: Amber Gold</option>
+                  <option value="navy" ${b.style === 'navy' ? 'selected' : ''}>Style: Navy Blue</option>
+                  <option value="emerald" ${b.style === 'emerald' ? 'selected' : ''}>Style: Emerald</option>
+                  <option value="outline" ${b.style === 'outline' ? 'selected' : ''}>Style: Outline</option>
+                </select>
+                <div class="manager-row-actions">
+                  <label class="icon-btn" style="gap:4px;"><input type="checkbox" data-sp-b-nt="${sIdx}:${bIdx}" ${b.newTab !== false ? 'checked' : ''} /> New tab</label>
+                  <button type="button" class="icon-btn" data-sp-b-move="${sIdx}:${bIdx}" data-dir="-1" ${bIdx === 0 ? 'disabled' : ''}>↑</button>
+                  <button type="button" class="icon-btn" data-sp-b-move="${sIdx}:${bIdx}" data-dir="1" ${bIdx === buttons.length - 1 ? 'disabled' : ''}>↓</button>
+                  <button type="button" class="icon-btn danger" data-sp-b-del="${sIdx}:${bIdx}">Delete</button>
+                </div>
               </div>
             </div>
-            <div class="form-grid-3">
-              <div class="field-group"><label class="field-label">QR Title</label><input type="text" class="text-input" data-adm-f="title" data-idx="${realIdx}" value="${escapeHtml(item.title || '')}" /></div>
-              <div class="field-group"><label class="field-label">Badge</label><input type="text" class="text-input" data-adm-f="badge" data-idx="${realIdx}" value="${escapeHtml(item.badge || '')}" placeholder="Scan to Register" /></div>
-              <div class="field-group"><label class="field-label">Button Text</label><input type="text" class="text-input" data-adm-f="buttonText" data-idx="${realIdx}" value="${escapeHtml(item.buttonText || '')}" placeholder="Open Link" /></div>
+          `).join('');
+
+      const qrsHtml = qrs.length === 0
+        ? '<p class="muted-note">No QR codes attached to this section (optional).</p>'
+        : qrs.map((qr, qIdx) => {
+            const isUp = qr.qrMode === 'upload';
+            const prev = isUp && API.normalizeImageUrl(qr.imageUrl) ? API.normalizeImageUrl(qr.imageUrl) : API.buildQrImageUrl(qr.linkUrl, 180);
+            return `
+              <div class="q-builder-card" style="background:#ffffff;">
+                <div class="q-builder-head">
+                  <span class="q-builder-tag">QR ${qIdx + 1}</span>
+                  <div class="manager-row-actions">
+                    <label class="icon-btn" style="gap:4px;"><input type="checkbox" data-sp-q-en="${sIdx}:${qIdx}" ${qr.enabled !== false ? 'checked' : ''} /> Visible</label>
+                    <button type="button" class="icon-btn danger" data-sp-q-del="${sIdx}:${qIdx}">Delete</button>
+                  </div>
+                </div>
+                <div class="form-grid-3">
+                  <input type="text" class="text-input" data-sp-q-f="title" data-loc="${sIdx}:${qIdx}" value="${escapeHtml(qr.title || '')}" placeholder="QR Title" />
+                  <input type="text" class="text-input" data-sp-q-f="badge" data-loc="${sIdx}:${qIdx}" value="${escapeHtml(qr.badge || '')}" placeholder="Badge" />
+                  <input type="text" class="text-input" data-sp-q-f="buttonText" data-loc="${sIdx}:${qIdx}" value="${escapeHtml(qr.buttonText || '')}" placeholder="Button Text" />
+                </div>
+                <div class="form-grid-2">
+                  <input type="url" class="text-input" data-sp-q-f="linkUrl" data-loc="${sIdx}:${qIdx}" value="${escapeHtml(qr.linkUrl || '')}" placeholder="Target URL (https://...)" />
+                  <input type="text" class="text-input" data-sp-q-f="caption" data-loc="${sIdx}:${qIdx}" value="${escapeHtml(qr.caption || '')}" placeholder="Caption" />
+                </div>
+                <div class="form-grid-3">
+                  <select class="select-input" data-sp-q-f="qrMode" data-loc="${sIdx}:${qIdx}">
+                    <option value="auto" ${!isUp ? 'selected' : ''}>Auto-Generate from URL</option>
+                    <option value="upload" ${isUp ? 'selected' : ''}>Upload Custom QR</option>
+                  </select>
+                  <div class="field-group" style="margin-bottom:0;"><label class="field-label">Size: ${qr.qrSize || 170}px</label><input type="range" class="range-input" min="110" max="260" step="5" data-sp-q-f="qrSize" data-loc="${sIdx}:${qIdx}" value="${qr.qrSize || 170}" /></div>
+                  <div class="upload-row" style="margin-top:0;"><label class="btn-secondary-outline btn-sm upload-btn">Upload QR<input type="file" accept="image/*" data-sp-q-upload="${sIdx}:${qIdx}" hidden /></label></div>
+                </div>
+                <div class="adm-editor-preview">${prev ? `<img src="${escapeHtml(prev)}" alt="QR" style="width:96px;height:96px;" />` : '<span class="muted-note">Add URL or upload QR</span>'}</div>
+              </div>
+            `;
+          }).join('');
+
+      return `
+        <div class="sp-editor-card ${isMin ? 'is-min' : ''}">
+          <div class="admin-card-head admin-card-head-wrap" style="margin-bottom:0;">
+            <div>
+              <h3>Section ${sIdx + 1}: ${escapeHtml(sec.title || sec.teaserTitle || 'Untitled Section')}</h3>
+              <span class="muted-note">${photos.length} Photos • ${buttons.length} Buttons • ${qrs.length} QR Codes • ${escapeHtml(sec.placement)}</span>
             </div>
-            <div class="form-grid-2">
-              <div class="field-group"><label class="field-label">Target Registration URL</label><input type="url" class="text-input" data-adm-f="linkUrl" data-idx="${realIdx}" value="${escapeHtml(item.linkUrl || '')}" placeholder="https://..." /></div>
-              <div class="field-group"><label class="field-label">Short Caption</label><input type="text" class="text-input" data-adm-f="caption" data-idx="${realIdx}" value="${escapeHtml(item.caption || '')}" /></div>
+            <div class="manager-row-actions">
+              <label class="icon-btn" style="gap:4px;"><input type="checkbox" data-sp-en="${sIdx}" ${sec.enabled !== false ? 'checked' : ''} /> Enabled</label>
+              <button type="button" class="icon-btn" data-sp-min="${escapeHtml(sec.id)}">${isMin ? 'Expand Editor' : 'Collapse Editor'}</button>
+              <button type="button" class="icon-btn" data-sp-move="${sIdx}" data-dir="-1" ${sIdx === 0 ? 'disabled' : ''}>↑</button>
+              <button type="button" class="icon-btn" data-sp-move="${sIdx}" data-dir="1" ${sIdx === state.draftSpotlights.length - 1 ? 'disabled' : ''}>↓</button>
+              <button type="button" class="icon-btn danger" data-sp-del="${sIdx}">Delete Section</button>
             </div>
-            <div class="form-grid-3">
-              <div class="field-group">
-                <label class="field-label">QR Code Source</label>
-                <select class="select-input" data-adm-f="qrMode" data-idx="${realIdx}">
-                  <option value="auto" ${!isUpload ? 'selected' : ''}>Auto-Generate from URL</option>
-                  <option value="upload" ${isUpload ? 'selected' : ''}>Custom Uploaded QR Image</option>
+          </div>
+
+          <div class="sp-editor-body admin-stack">
+            <div class="form-grid-4">
+              <div class="field-group"><label class="field-label">Placement</label>
+                <select class="select-input" data-sp-f="placement" data-sidx="${sIdx}">
+                  <option value="below-hero" ${sec.placement === 'below-hero' ? 'selected' : ''}>Below Hero</option>
+                  <option value="above-footer" ${sec.placement === 'above-footer' ? 'selected' : ''}>Above Footer</option>
+                  <option value="hidden" ${sec.placement === 'hidden' ? 'selected' : ''}>Hidden</option>
                 </select>
               </div>
-              <div class="field-group">
-                <label class="field-label">QR Display Size: <strong id="adm-qrsz-${realIdx}">${item.qrSize || 170}px</strong></label>
-                <input type="range" class="range-input" min="110" max="260" step="5" data-adm-f="qrSize" data-idx="${realIdx}" value="${item.qrSize || 170}" />
+              <div class="field-group"><label class="field-label">Theme Color</label>
+                <select class="select-input" data-sp-f="theme" data-sidx="${sIdx}">
+                  <option value="amber" ${sec.theme === 'amber' ? 'selected' : ''}>Amber Gold</option>
+                  <option value="navy" ${sec.theme === 'navy' ? 'selected' : ''}>Navy Blue</option>
+                  <option value="emerald" ${sec.theme === 'emerald' ? 'selected' : ''}>Emerald Green</option>
+                  <option value="purple" ${sec.theme === 'purple' ? 'selected' : ''}>Royal Purple</option>
+                  <option value="white" ${sec.theme === 'white' ? 'selected' : ''}>Crisp Slate</option>
+                </select>
               </div>
-              <div class="field-group">
-                <label class="field-label">Custom QR Upload (optional)</label>
-                <div class="upload-row" style="margin-top:0;">
-                  <label class="btn-secondary-outline btn-sm upload-btn">
-                    Upload QR Image
-                    <input type="file" accept="image/*" data-adm-upload="${realIdx}" hidden />
-                  </label>
-                </div>
+              <div class="field-group"><label class="field-label">Slider Height: ${sec.sliderHeight || 280}px</label>
+                <input type="range" class="range-input" min="150" max="480" step="10" data-sp-f="sliderHeight" data-sidx="${sIdx}" value="${sec.sliderHeight || 280}" />
               </div>
+              <label class="toggle-card" style="align-self:end;"><input type="checkbox" data-sp-flag="defaultExpanded" data-sidx="${sIdx}" ${sec.defaultExpanded ? 'checked' : ''} /><span>Start Expanded</span></label>
             </div>
-            <div class="adm-editor-preview" id="adm-prev-${realIdx}">
-              ${previewSrc ? `<img src="${escapeHtml(previewSrc)}" alt="QR preview" style="width:112px;height:112px;" />` : '<span class="muted-note">Enter a target URL or upload a QR image</span>'}
+
+            <div class="form-grid-4">
+              <div class="field-group"><label class="field-label">Teaser Bar Title</label><input type="text" class="text-input" data-sp-f="teaserTitle" data-sidx="${sIdx}" value="${escapeHtml(sec.teaserTitle || '')}" /></div>
+              <div class="field-group"><label class="field-label">Teaser Bar Subtitle</label><input type="text" class="text-input" data-sp-f="teaserSub" data-sidx="${sIdx}" value="${escapeHtml(sec.teaserSub || '')}" /></div>
+              <div class="field-group"><label class="field-label">Open Button Text</label><input type="text" class="text-input" data-sp-f="viewLabel" data-sidx="${sIdx}" value="${escapeHtml(sec.viewLabel || 'View')}" /></div>
+              <div class="field-group"><label class="field-label">Close Button Text</label><input type="text" class="text-input" data-sp-f="hideLabel" data-sidx="${sIdx}" value="${escapeHtml(sec.hideLabel || 'Hide')}" /></div>
+            </div>
+
+            <div class="form-grid-3">
+              <div class="field-group"><label class="field-label">Badge Label</label><input type="text" class="text-input" data-sp-f="badge" data-sidx="${sIdx}" value="${escapeHtml(sec.badge || '')}" /></div>
+              <div class="field-group"><label class="field-label">Banner Title</label><input type="text" class="text-input" data-sp-f="title" data-sidx="${sIdx}" value="${escapeHtml(sec.title || '')}" /></div>
+              <label class="toggle-card" style="align-self:end;"><input type="checkbox" data-sp-flag="autoPlay" data-sidx="${sIdx}" ${sec.autoPlay !== false ? 'checked' : ''} /><span>Auto-Play Slider</span></label>
+            </div>
+            <div class="form-grid-2">
+              <div class="field-group"><label class="field-label">Description</label><textarea class="textarea-input" rows="2" data-sp-f="subtitle" data-sidx="${sIdx}">${escapeHtml(sec.subtitle || '')}</textarea></div>
+              <div class="field-group"><label class="field-label">Highlight Pills (separated by |)</label><input type="text" class="text-input" data-sp-f="highlights" data-sidx="${sIdx}" value="${escapeHtml(sec.highlights || '')}" placeholder="Point 1|Point 2|Point 3" /></div>
+            </div>
+            <div class="form-grid-2">
+              <div class="field-group"><label class="field-label">Info Line 1 (optional)</label><input type="text" class="text-input" data-sp-f="datesLabel" data-sidx="${sIdx}" value="${escapeHtml(sec.datesLabel || '')}" placeholder="e.g. Date / Venue / Seats notice" /></div>
+              <div class="field-group"><label class="field-label">Info Line 2 (optional)</label><input type="text" class="text-input" data-sp-f="helpline" data-sidx="${sIdx}" value="${escapeHtml(sec.helpline || '')}" placeholder="e.g. Contact / Helpline" /></div>
+            </div>
+
+            <!-- Unlimited Slider Photos -->
+            <div class="sp-sub-section">
+              <div class="sp-sub-head">
+                <span class="sp-sub-title">Slider Photos (${photos.length})</span>
+                <button type="button" class="btn-primary-solid btn-sm" data-sp-add-photo="${sIdx}">+ Add Slider Photo</button>
+              </div>
+              <div class="questions-builder-list">${photosHtml}</div>
+            </div>
+
+            <!-- Custom Buttons with Links -->
+            <div class="sp-sub-section">
+              <div class="sp-sub-head">
+                <span class="sp-sub-title">Custom Buttons &amp; Links (${buttons.length})</span>
+                <button type="button" class="btn-primary-solid btn-sm" data-sp-add-btn="${sIdx}">+ Add Button</button>
+              </div>
+              <div class="manager-list">${btnsHtml}</div>
+            </div>
+
+            <!-- Optional QR Codes -->
+            <div class="sp-sub-section">
+              <div class="sp-sub-head">
+                <span class="sp-sub-title">QR Codes (${qrs.length} — optional)</span>
+                <button type="button" class="btn-primary-solid btn-sm" data-sp-add-qr="${sIdx}">+ Add QR Code</button>
+              </div>
+              <div class="form-grid-2">
+                <input type="text" class="text-input" data-sp-f="qrTitle" data-sidx="${sIdx}" value="${escapeHtml(sec.qrTitle || '')}" placeholder="QR section heading (optional)" />
+                <input type="text" class="text-input" data-sp-f="qrSub" data-sidx="${sIdx}" value="${escapeHtml(sec.qrSub || '')}" placeholder="QR section subtitle (optional)" />
+              </div>
+              <div class="questions-builder-list">${qrsHtml}</div>
             </div>
           </div>
-        `;
-      }).join('');
-    }
+        </div>
+      `;
+    }).join('');
 
-    bindAdmissionEditorEvents();
+    bindSpotlightsEditorEvents();
   }
 
-  function refreshAdmissionPreview(idx) {
-    const item = state.draftAdmissionItems[idx];
-    const box = $('adm-prev-' + idx);
-    if (!item || !box) return;
-    if (item.kind === 'photo') {
-      const src = API.normalizeImageUrl(item.imageUrl);
-      box.innerHTML = src
-        ? `<img src="${escapeHtml(src)}" alt="Slide preview" />`
-        : '<span class="muted-note">Using built-in Admissions 2027–28 styled poster</span>';
-    } else {
-      const szEl = $('adm-qrsz-' + idx);
-      if (szEl) szEl.textContent = (item.qrSize || 170) + 'px';
-      const src = item.qrMode === 'upload' && API.normalizeImageUrl(item.imageUrl)
-        ? API.normalizeImageUrl(item.imageUrl)
-        : API.buildQrImageUrl(item.linkUrl, 220);
-      box.innerHTML = src
-        ? `<img src="${escapeHtml(src)}" alt="QR preview" style="width:112px;height:112px;" />`
-        : '<span class="muted-note">Enter a target URL or upload a QR image</span>';
-    }
-  }
+  function bindSpotlightsEditorEvents() {
+    const root = $('spotlightsEditorList');
+    const parseLoc = (loc) => String(loc || '').split(':').map(Number);
 
-  function bindAdmissionEditorEvents() {
-    const root = $('panel-admissions');
-    root.querySelectorAll('[data-adm-f]').forEach((el) => {
+    root.querySelectorAll('[data-sp-min]').forEach((btn) => btn.addEventListener('click', () => {
+      const id = btn.getAttribute('data-sp-min');
+      if (state.minimizedSpotlightIds.has(id)) state.minimizedSpotlightIds.delete(id);
+      else state.minimizedSpotlightIds.add(id);
+      renderSpotlightsEditor();
+    }));
+    root.querySelectorAll('[data-sp-en]').forEach((cb) => cb.addEventListener('change', () => {
+      state.draftSpotlights[Number(cb.getAttribute('data-sp-en'))].enabled = cb.checked;
+    }));
+    root.querySelectorAll('[data-sp-move]').forEach((btn) => btn.addEventListener('click', () => {
+      const i = Number(btn.getAttribute('data-sp-move'));
+      const j = i + Number(btn.getAttribute('data-dir'));
+      if (j < 0 || j >= state.draftSpotlights.length) return;
+      [state.draftSpotlights[i], state.draftSpotlights[j]] = [state.draftSpotlights[j], state.draftSpotlights[i]];
+      renderSpotlightsEditor();
+    }));
+    root.querySelectorAll('[data-sp-del]').forEach((btn) => btn.addEventListener('click', () => {
+      const i = Number(btn.getAttribute('data-sp-del'));
+      if (!window.confirm(`Delete section "${state.draftSpotlights[i].title || 'Untitled'}" completely?`)) return;
+      state.draftSpotlights.splice(i, 1);
+      renderSpotlightsEditor();
+    }));
+    root.querySelectorAll('[data-sp-f]').forEach((el) => {
+      const evt = el.tagName === 'SELECT' || el.type === 'range' ? 'change' : 'input';
+      el.addEventListener(evt, () => {
+        const s = state.draftSpotlights[Number(el.getAttribute('data-sidx'))];
+        if (s) s[el.getAttribute('data-sp-f')] = el.type === 'range' ? Number(el.value) : el.value;
+      });
+    });
+    root.querySelectorAll('[data-sp-flag]').forEach((cb) => cb.addEventListener('change', () => {
+      const s = state.draftSpotlights[Number(cb.getAttribute('data-sidx'))];
+      if (s) s[cb.getAttribute('data-sp-flag')] = cb.checked;
+    }));
+
+    // Photos
+    root.querySelectorAll('[data-sp-add-photo]').forEach((btn) => btn.addEventListener('click', () => {
+      const s = state.draftSpotlights[Number(btn.getAttribute('data-sp-add-photo'))];
+      if (!s) return;
+      s.photos.push({ id: 'ph_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), enabled: true, title: '', caption: '', badge: '', imageUrl: '', linkUrl: '' });
+      renderSpotlightsEditor();
+    }));
+    root.querySelectorAll('[data-sp-p-f]').forEach((el) => el.addEventListener('input', () => {
+      const [si, pi] = parseLoc(el.getAttribute('data-loc'));
+      if (state.draftSpotlights[si] && state.draftSpotlights[si].photos[pi]) {
+        state.draftSpotlights[si].photos[pi][el.getAttribute('data-sp-p-f')] = el.value;
+      }
+    }));
+    root.querySelectorAll('[data-sp-p-en]').forEach((cb) => cb.addEventListener('change', () => {
+      const [si, pi] = parseLoc(cb.getAttribute('data-sp-p-en'));
+      if (state.draftSpotlights[si] && state.draftSpotlights[si].photos[pi]) state.draftSpotlights[si].photos[pi].enabled = cb.checked;
+    }));
+    root.querySelectorAll('[data-sp-p-move]').forEach((btn) => btn.addEventListener('click', () => {
+      const [si, pi] = parseLoc(btn.getAttribute('data-sp-p-move'));
+      const arr = state.draftSpotlights[si].photos;
+      const pj = pi + Number(btn.getAttribute('data-dir'));
+      if (pj < 0 || pj >= arr.length) return;
+      [arr[pi], arr[pj]] = [arr[pj], arr[pi]];
+      renderSpotlightsEditor();
+    }));
+    root.querySelectorAll('[data-sp-p-del]').forEach((btn) => btn.addEventListener('click', () => {
+      const [si, pi] = parseLoc(btn.getAttribute('data-sp-p-del'));
+      state.draftSpotlights[si].photos.splice(pi, 1);
+      renderSpotlightsEditor();
+    }));
+    root.querySelectorAll('[data-sp-p-clear]').forEach((btn) => btn.addEventListener('click', () => {
+      const [si, pi] = parseLoc(btn.getAttribute('data-sp-p-clear'));
+      state.draftSpotlights[si].photos[pi].imageUrl = '';
+      renderSpotlightsEditor();
+    }));
+    root.querySelectorAll('[data-sp-p-upload]').forEach((input) => input.addEventListener('change', async () => {
+      const [si, pi] = parseLoc(input.getAttribute('data-sp-p-upload'));
+      const file = input.files && input.files[0];
+      if (!file) return;
+      try {
+        const dataUrl = await compressImageFile(file, 820, 0.78);
+        state.draftSpotlights[si].photos[pi].imageUrl = dataUrl;
+        renderSpotlightsEditor();
+        showToast('Photo compressed & added! Click "Save All Banners & Sections".', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        input.value = '';
+      }
+    }));
+
+    // Buttons
+    root.querySelectorAll('[data-sp-add-btn]').forEach((btn) => btn.addEventListener('click', () => {
+      const s = state.draftSpotlights[Number(btn.getAttribute('data-sp-add-btn'))];
+      if (!s) return;
+      s.buttons.push({ id: 'btn_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), enabled: true, label: 'Learn More', url: 'https://', style: 'amber', newTab: true });
+      renderSpotlightsEditor();
+    }));
+    root.querySelectorAll('[data-sp-b-f]').forEach((el) => {
       const evt = el.tagName === 'SELECT' ? 'change' : 'input';
       el.addEventListener(evt, () => {
-        const idx = Number(el.getAttribute('data-idx'));
-        const field = el.getAttribute('data-adm-f');
-        if (!state.draftAdmissionItems[idx]) return;
-        state.draftAdmissionItems[idx][field] = el.type === 'range' ? Number(el.value) : el.value;
-        if (field === 'qrMode') renderAdmissionItemsEditors();
-        else refreshAdmissionPreview(idx);
-      });
-    });
-    root.querySelectorAll('[data-adm-en]').forEach((cb) => {
-      cb.addEventListener('change', () => {
-        const idx = Number(cb.getAttribute('data-adm-en'));
-        if (state.draftAdmissionItems[idx]) state.draftAdmissionItems[idx].enabled = cb.checked;
-      });
-    });
-    root.querySelectorAll('[data-adm-del]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        state.draftAdmissionItems.splice(Number(btn.getAttribute('data-adm-del')), 1);
-        renderAdmissionItemsEditors();
-      });
-    });
-    root.querySelectorAll('[data-adm-move]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.getAttribute('data-adm-move'));
-        const dir = Number(btn.getAttribute('data-dir'));
-        const kind = state.draftAdmissionItems[idx].kind;
-        const sameKindIndices = state.draftAdmissionItems
-          .map((it, i) => (it.kind === kind ? i : -1)).filter((i) => i >= 0);
-        const pos = sameKindIndices.indexOf(idx);
-        const swapPos = pos + dir;
-        if (swapPos < 0 || swapPos >= sameKindIndices.length) return;
-        const j = sameKindIndices[swapPos];
-        [state.draftAdmissionItems[idx], state.draftAdmissionItems[j]] = [state.draftAdmissionItems[j], state.draftAdmissionItems[idx]];
-        renderAdmissionItemsEditors();
-      });
-    });
-    root.querySelectorAll('[data-adm-clear-img]').forEach((btn) => {
-      btn.addEventListener('click', () => {
-        const idx = Number(btn.getAttribute('data-adm-clear-img'));
-        if (state.draftAdmissionItems[idx]) state.draftAdmissionItems[idx].imageUrl = '';
-        renderAdmissionItemsEditors();
-      });
-    });
-    root.querySelectorAll('[data-adm-upload]').forEach((input) => {
-      input.addEventListener('change', async () => {
-        const idx = Number(input.getAttribute('data-adm-upload'));
-        const file = input.files && input.files[0];
-        if (!file || !state.draftAdmissionItems[idx]) return;
-        const item = state.draftAdmissionItems[idx];
-        try {
-          const dataUrl = await compressImageFile(file, item.kind === 'qr' ? 420 : 820, item.kind === 'qr' ? 0.9 : 0.78);
-          item.imageUrl = dataUrl;
-          if (item.kind === 'qr') item.qrMode = 'upload';
-          renderAdmissionItemsEditors();
-          showToast('Image compressed & ready. Click "Save Admissions & QR Codes".', 'success');
-        } catch (err) {
-          showToast(err.message, 'error');
-        } finally {
-          input.value = '';
+        const [si, bi] = parseLoc(el.getAttribute('data-loc'));
+        if (state.draftSpotlights[si] && state.draftSpotlights[si].buttons[bi]) {
+          state.draftSpotlights[si].buttons[bi][el.getAttribute('data-sp-b-f')] = el.value;
         }
       });
     });
+    root.querySelectorAll('[data-sp-b-nt]').forEach((cb) => cb.addEventListener('change', () => {
+      const [si, bi] = parseLoc(cb.getAttribute('data-sp-b-nt'));
+      if (state.draftSpotlights[si] && state.draftSpotlights[si].buttons[bi]) state.draftSpotlights[si].buttons[bi].newTab = cb.checked;
+    }));
+    root.querySelectorAll('[data-sp-b-move]').forEach((btn) => btn.addEventListener('click', () => {
+      const [si, bi] = parseLoc(btn.getAttribute('data-sp-b-move'));
+      const arr = state.draftSpotlights[si].buttons;
+      const bj = bi + Number(btn.getAttribute('data-dir'));
+      if (bj < 0 || bj >= arr.length) return;
+      [arr[bi], arr[bj]] = [arr[bj], arr[bi]];
+      renderSpotlightsEditor();
+    }));
+    root.querySelectorAll('[data-sp-b-del]').forEach((btn) => btn.addEventListener('click', () => {
+      const [si, bi] = parseLoc(btn.getAttribute('data-sp-b-del'));
+      state.draftSpotlights[si].buttons.splice(bi, 1);
+      renderSpotlightsEditor();
+    }));
+
+    // QR Codes
+    root.querySelectorAll('[data-sp-add-qr]').forEach((btn) => btn.addEventListener('click', () => {
+      const s = state.draftSpotlights[Number(btn.getAttribute('data-sp-add-qr'))];
+      if (!s) return;
+      s.qrs.push({ id: 'qr_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), enabled: true, title: 'Scan QR Code', caption: '', badge: 'Scan Now', linkUrl: 'https://', buttonText: 'Open Link', qrMode: 'auto', qrSize: 170, imageUrl: '' });
+      renderSpotlightsEditor();
+    }));
+    root.querySelectorAll('[data-sp-q-f]').forEach((el) => {
+      const evt = el.tagName === 'SELECT' || el.type === 'range' ? 'change' : 'input';
+      el.addEventListener(evt, () => {
+        const [si, qi] = parseLoc(el.getAttribute('data-loc'));
+        const field = el.getAttribute('data-sp-q-f');
+        state.draftSpotlights[si].qrs[qi][field] = field === 'qrSize' ? Number(el.value) : el.value;
+        if (field === 'qrMode' || field === 'qrSize') renderSpotlightsEditor();
+      });
+    });
+    root.querySelectorAll('[data-sp-q-en]').forEach((cb) => cb.addEventListener('change', () => {
+      const [si, qi] = parseLoc(cb.getAttribute('data-sp-q-en'));
+      state.draftSpotlights[si].qrs[qi].enabled = cb.checked;
+    }));
+    root.querySelectorAll('[data-sp-q-del]').forEach((btn) => btn.addEventListener('click', () => {
+      const [si, qi] = parseLoc(btn.getAttribute('data-sp-q-del'));
+      state.draftSpotlights[si].qrs.splice(qi, 1);
+      renderSpotlightsEditor();
+    }));
+    root.querySelectorAll('[data-sp-q-upload]').forEach((input) => input.addEventListener('change', async () => {
+      const [si, qi] = parseLoc(input.getAttribute('data-sp-q-upload'));
+      const file = input.files && input.files[0];
+      if (!file) return;
+      try {
+        const dataUrl = await compressImageFile(file, 420, 0.9);
+        state.draftSpotlights[si].qrs[qi].imageUrl = dataUrl;
+        state.draftSpotlights[si].qrs[qi].qrMode = 'upload';
+        renderSpotlightsEditor();
+        showToast('QR image compressed & ready!', 'success');
+      } catch (err) {
+        showToast(err.message, 'error');
+      } finally {
+        input.value = '';
+      }
+    }));
   }
 
-  async function handleSaveAdmissions(e) {
-    e.preventDefault();
-    const settingsPayload = {};
-    ADMISSIONS_SETTING_KEYS.forEach((key) => {
-      const el = $('adm-set-' + key);
-      if (!el) return;
-      settingsPayload[key] = el.type === 'checkbox' ? el.checked : el.value.trim();
-    });
-
-    const btn = $('saveAdmissionsBtn');
+  async function handleSaveSpotlights() {
+    const btn = $('saveSpotlightsBtn');
     btn.disabled = true;
     btn.textContent = 'Saving...';
     try {
-      const res = await API.adminSaveAdmissions({
-        settings: settingsPayload,
-        items: state.draftAdmissionItems.map((it, i) => Object.assign({}, it, { order: i + 1 }))
-      });
-      if (!res || !res.ok) throw new Error((res && res.error) || 'Failed to save Admissions & QR.');
+      const headerSettings = {
+        admissionsShowHeaderBtn: $('sp-hdr-show') ? $('sp-hdr-show').checked : false,
+        admissionsHeaderBtnLabel: $('sp-hdr-label') ? $('sp-hdr-label').value.trim() : ''
+      };
+      const res = await API.adminSaveSpotlights(state.draftSpotlights, headerSettings);
+      if (!res || !res.ok) throw new Error((res && res.error) || 'Failed to save banners & sections.');
+      state.dashboard.spotlights = res.data.spotlights;
       state.dashboard.settings = res.data.settings;
-      state.dashboard.admissionItems = res.data.admissionItems;
-      state.draftAdmissionItems = res.data.admissionItems.map((it) => Object.assign({}, it));
-      renderAdmissionItemsEditors();
-      showToast('Admissions 2027–28 & QR Codes saved!', 'success');
+      state.draftSpotlights = cloneSpotlightsArray(res.data.spotlights);
+      renderSpotlightsEditor();
+      showToast('All banners, sliders, buttons & sections saved!', 'success');
     } catch (err) {
       showToast(err && err.message ? err.message : 'Save failed.', 'error');
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Save Admissions & QR Codes';
+      btn.textContent = 'Save All Banners & Sections';
     }
   }
 
@@ -3207,114 +3837,128 @@
   }
 
   /* --------------------------------------------------------------------------
-   * Admin Tab 4: Ads & Banners (Top, Left, Right)
+   * Admin Tab 4: Popup Notifications (Add, Delete, Enable/Disable, Upload)
    * ------------------------------------------------------------------------ */
+  function handleAddPopup() {
+    state.draftAds.push({
+      id: 'pop_' + Date.now().toString(36) + '_' + Math.random().toString(36).slice(2, 5),
+      enabled: true,
+      imageUrl: '',
+      linkUrl: '',
+      buttonText: '',
+      title: '',
+      caption: '',
+      badge: '',
+      newTab: true,
+      order: state.draftAds.length + 1
+    });
+    renderAdsEditor();
+    showToast('New popup notification added! Upload an image & click Save.', 'info');
+  }
+
   function renderAdsEditor() {
     const container = $('adsEditorContainer');
-    const labels = {
-      top: { title: 'Top Banner Slot', widthLabel: 'Width (%)', wMin: 30, wMax: 100, hMin: 50, hMax: 300 },
-      left: { title: 'Left Sidebar Banner', widthLabel: 'Width (px)', wMin: 120, wMax: 360, hMin: 120, hMax: 640 },
-      right: { title: 'Right Sidebar Banner', widthLabel: 'Width (px)', wMin: 120, wMax: 360, hMin: 120, hMax: 640 }
-    };
+    if (!container) return;
 
-    container.innerHTML = ['top', 'left', 'right'].map((slot) => {
-      const ad = state.draftAds.find((a) => a.slot === slot) || {
-        slot, enabled: false, imageUrl: '', linkUrl: '', badge: '', altText: '',
-        width: slot === 'top' ? 100 : 210, height: slot === 'top' ? 110 : 360, borderRadius: 16, fit: 'cover'
-      };
-      const meta = labels[slot];
-      const wUnit = slot === 'top' ? '%' : 'px';
+    if (!Array.isArray(state.draftAds) || state.draftAds.length === 0) {
+      container.innerHTML = '<div class="admin-card empty-state">No popup notifications yet. Click <strong>+ Add Popup Notification</strong> above to show an auto-sized notice image when visitors open or refresh the site.</div>';
+      return;
+    }
 
+    container.innerHTML = state.draftAds.map((pop, idx) => {
+      const src = API.normalizeImageUrl(pop.imageUrl);
       return `
-        <div class="admin-card" data-ad-card="${slot}">
+        <div class="admin-card" data-pop-card="${idx}">
           <div class="admin-card-head admin-card-head-wrap">
-            <h3>${meta.title}</h3>
-            <label class="toggle-card" style="padding:7px 12px;">
-              <input type="checkbox" data-ad-field="enabled" data-slot="${slot}" ${ad.enabled ? 'checked' : ''} />
-              <span>Enabled</span>
-            </label>
+            <div>
+              <h3>Popup Notice ${idx + 1}${pop.title ? ` — ${escapeHtml(pop.title)}` : ''}</h3>
+              <span class="muted-note">${pop.enabled ? '● Enabled (shows on site open / refresh)' : '○ Disabled (hidden from visitors)'}</span>
+            </div>
+            <div class="manager-row-actions">
+              <label class="toggle-card" style="padding:6px 12px;">
+                <input type="checkbox" data-pop-field="enabled" data-pidx="${idx}" ${pop.enabled ? 'checked' : ''} />
+                <span>Enabled</span>
+              </label>
+              <button type="button" class="icon-btn" data-pop-move="${idx}" data-dir="-1" ${idx === 0 ? 'disabled' : ''} title="Move up">↑</button>
+              <button type="button" class="icon-btn" data-pop-move="${idx}" data-dir="1" ${idx === state.draftAds.length - 1 ? 'disabled' : ''} title="Move down">↓</button>
+              <button type="button" class="icon-btn danger" data-pop-del="${idx}">Delete</button>
+            </div>
           </div>
+
           <div class="form-grid-2">
             <div class="field-group">
-              <label class="field-label">Image URL (or Drive share link)</label>
-              <input type="url" class="text-input" data-ad-field="imageUrl" data-slot="${slot}" value="${escapeHtml(ad.imageUrl || '')}" placeholder="https://..." />
+              <label class="field-label">Popup Image URL (or Drive share link)</label>
+              <input type="url" class="text-input" data-pop-field="imageUrl" data-pidx="${idx}" value="${escapeHtml(pop.imageUrl || '')}" placeholder="https://..." />
               <div class="upload-row">
                 <label class="btn-secondary-outline btn-sm upload-btn">
                   Upload Image
-                  <input type="file" accept="image/*" data-ad-upload="${slot}" hidden />
+                  <input type="file" accept="image/*" data-pop-upload="${idx}" hidden />
                 </label>
-                <button type="button" class="btn-danger-soft btn-sm" data-ad-clear="${slot}">Clear</button>
+                <button type="button" class="btn-danger-soft btn-sm" data-pop-clear="${idx}">Clear Image</button>
               </div>
+              <p class="muted-note" style="margin-top:6px;">Auto-adjusts to portrait, square, or landscape images cleanly on mobile &amp; PC.</p>
             </div>
-            <div class="field-group">
-              <label class="field-label">Optional Click Link URL</label>
-              <input type="url" class="text-input" data-ad-field="linkUrl" data-slot="${slot}" value="${escapeHtml(ad.linkUrl || '')}" placeholder="https://..." />
-              <div class="form-grid-2" style="margin-top:8px;">
-                <input type="text" class="text-input" data-ad-field="badge" data-slot="${slot}" value="${escapeHtml(ad.badge || '')}" placeholder="Badge caption" maxlength="60" />
-                <select class="select-input" data-ad-field="fit" data-slot="${slot}">
-                  <option value="cover" ${ad.fit === 'cover' ? 'selected' : ''}>Fit: Cover</option>
-                  <option value="contain" ${ad.fit === 'contain' ? 'selected' : ''}>Fit: Contain</option>
-                  <option value="fill" ${ad.fit === 'fill' ? 'selected' : ''}>Fit: Stretch / Fill</option>
-                </select>
-              </div>
+            <div class="popup-editor-preview" id="pop-preview-${idx}">
+              ${src ? `<img src="${escapeHtml(src)}" alt="Popup preview" />` : '<span class="muted-note">Upload an image or paste a URL to preview</span>'}
             </div>
           </div>
-          <div class="form-grid-3" style="margin-top:12px;">
+
+          <div class="form-grid-3" style="margin-top:10px;">
             <div class="field-group">
-              <label class="field-label">${meta.widthLabel}: <strong id="ad-wval-${slot}">${ad.width}${wUnit}</strong></label>
-              <input type="range" class="range-input" min="${meta.wMin}" max="${meta.wMax}" data-ad-field="width" data-slot="${slot}" value="${ad.width}" />
+              <label class="field-label">Title (optional)</label>
+              <input type="text" class="text-input" data-pop-field="title" data-pidx="${idx}" value="${escapeHtml(pop.title || '')}" placeholder="e.g. Holiday Notice" maxlength="140" />
             </div>
             <div class="field-group">
-              <label class="field-label">Height (px): <strong id="ad-hval-${slot}">${ad.height}px</strong></label>
-              <input type="range" class="range-input" min="${meta.hMin}" max="${meta.hMax}" data-ad-field="height" data-slot="${slot}" value="${ad.height}" />
+              <label class="field-label">Badge (optional)</label>
+              <input type="text" class="text-input" data-pop-field="badge" data-pidx="${idx}" value="${escapeHtml(pop.badge || '')}" placeholder="e.g. Important" maxlength="60" />
             </div>
             <div class="field-group">
-              <label class="field-label">Corner Roundness: <strong id="ad-rval-${slot}">${ad.borderRadius}px</strong></label>
-              <input type="range" class="range-input" min="0" max="40" data-ad-field="borderRadius" data-slot="${slot}" value="${ad.borderRadius}" />
+              <label class="field-label">Caption (optional)</label>
+              <input type="text" class="text-input" data-pop-field="caption" data-pidx="${idx}" value="${escapeHtml(pop.caption || '')}" placeholder="Short note below the image" maxlength="400" />
             </div>
           </div>
-          <div class="ad-preview-frame" id="ad-preview-${slot}"></div>
+
+          <div class="form-grid-3">
+            <div class="field-group">
+              <label class="field-label">Click Link URL (optional)</label>
+              <input type="url" class="text-input" data-pop-field="linkUrl" data-pidx="${idx}" value="${escapeHtml(pop.linkUrl || '')}" placeholder="https://..." />
+            </div>
+            <div class="field-group">
+              <label class="field-label">Button Text (optional)</label>
+              <input type="text" class="text-input" data-pop-field="buttonText" data-pidx="${idx}" value="${escapeHtml(pop.buttonText || '')}" placeholder="e.g. Register Now" maxlength="60" />
+            </div>
+            <label class="toggle-card" style="align-self:end;">
+              <input type="checkbox" data-pop-field="newTab" data-pidx="${idx}" ${pop.newTab !== false ? 'checked' : ''} />
+              <span>Open link in new tab</span>
+            </label>
+          </div>
         </div>
       `;
     }).join('');
 
-    ['top', 'left', 'right'].forEach((slot) => updateAdPreview(slot));
-
-    container.querySelectorAll('[data-ad-field]').forEach((el) => {
-      const evt = el.type === 'range' || el.type === 'url' || el.type === 'text' ? 'input' : 'change';
+    container.querySelectorAll('[data-pop-field]').forEach((el) => {
+      const evt = el.type === 'checkbox' ? 'change' : 'input';
       el.addEventListener(evt, () => {
-        const slot = el.getAttribute('data-slot');
-        const field = el.getAttribute('data-ad-field');
-        let ad = state.draftAds.find((a) => a.slot === slot);
-        if (!ad) {
-          ad = { slot, enabled: false, imageUrl: '', linkUrl: '', badge: '', altText: '', width: 210, height: 360, borderRadius: 16, fit: 'cover' };
-          state.draftAds.push(ad);
-        }
-        if (el.type === 'checkbox') ad[field] = el.checked;
-        else if (el.type === 'range') ad[field] = Number(el.value);
-        else ad[field] = el.value;
-        updateAdPreview(slot);
+        const idx = Number(el.getAttribute('data-pidx'));
+        const field = el.getAttribute('data-pop-field');
+        const item = state.draftAds[idx];
+        if (!item) return;
+        item[field] = el.type === 'checkbox' ? el.checked : el.value;
+        if (field === 'imageUrl') updatePopupEditorPreview(idx);
+        if (field === 'enabled') renderAdsEditor();
       });
     });
 
-    container.querySelectorAll('[data-ad-upload]').forEach((input) => {
+    container.querySelectorAll('[data-pop-upload]').forEach((input) => {
       input.addEventListener('change', async () => {
-        const slot = input.getAttribute('data-ad-upload');
+        const idx = Number(input.getAttribute('data-pop-upload'));
         const file = input.files && input.files[0];
-        if (!file) return;
+        if (!file || !state.draftAds[idx]) return;
         try {
-          const dataUrl = await compressImageFile(file, slot === 'top' ? 760 : 500, 0.8);
-          const ad = state.draftAds.find((a) => a.slot === slot);
-          if (ad) {
-            ad.imageUrl = dataUrl;
-            ad.enabled = true;
-          }
-          const urlInput = container.querySelector(`[data-ad-field="imageUrl"][data-slot="${slot}"]`);
-          const enInput = container.querySelector(`[data-ad-field="enabled"][data-slot="${slot}"]`);
-          if (urlInput) urlInput.value = dataUrl;
-          if (enInput) enInput.checked = true;
-          updateAdPreview(slot);
-          showToast('Image compressed & ready. Click "Save Ads & Banners".', 'success');
+          const dataUrl = await compressImageFile(file, 960, 0.8);
+          state.draftAds[idx].imageUrl = dataUrl;
+          renderAdsEditor();
+          showToast('Image compressed & ready! Click "Save Popup Notifications".', 'success');
         } catch (err) {
           showToast(err.message, 'error');
         } finally {
@@ -3323,43 +3967,43 @@
       });
     });
 
-    container.querySelectorAll('[data-ad-clear]').forEach((btn) => {
+    container.querySelectorAll('[data-pop-clear]').forEach((btn) => {
       btn.addEventListener('click', () => {
-        const slot = btn.getAttribute('data-ad-clear');
-        const ad = state.draftAds.find((a) => a.slot === slot);
-        if (ad) { ad.imageUrl = ''; ad.enabled = false; }
-        const urlInput = container.querySelector(`[data-ad-field="imageUrl"][data-slot="${slot}"]`);
-        const enInput = container.querySelector(`[data-ad-field="enabled"][data-slot="${slot}"]`);
-        if (urlInput) urlInput.value = '';
-        if (enInput) enInput.checked = false;
-        updateAdPreview(slot);
+        const idx = Number(btn.getAttribute('data-pop-clear'));
+        if (!state.draftAds[idx]) return;
+        state.draftAds[idx].imageUrl = '';
+        renderAdsEditor();
+      });
+    });
+
+    container.querySelectorAll('[data-pop-move]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const i = Number(btn.getAttribute('data-pop-move'));
+        const j = i + Number(btn.getAttribute('data-dir'));
+        if (j < 0 || j >= state.draftAds.length) return;
+        [state.draftAds[i], state.draftAds[j]] = [state.draftAds[j], state.draftAds[i]];
+        renderAdsEditor();
+      });
+    });
+
+    container.querySelectorAll('[data-pop-del]').forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const i = Number(btn.getAttribute('data-pop-del'));
+        if (!window.confirm('Delete this popup notification?')) return;
+        state.draftAds.splice(i, 1);
+        renderAdsEditor();
       });
     });
   }
 
-  function updateAdPreview(slot) {
-    const ad = state.draftAds.find((a) => a.slot === slot);
-    if (!ad) return;
-    const wUnit = slot === 'top' ? '%' : 'px';
-    $('ad-wval-' + slot).textContent = ad.width + wUnit;
-    $('ad-hval-' + slot).textContent = ad.height + 'px';
-    $('ad-rval-' + slot).textContent = ad.borderRadius + 'px';
-
-    const frame = $('ad-preview-' + slot);
-    const src = API.normalizeImageUrl(ad.imageUrl);
-    if (!src) {
-      frame.innerHTML = '<span class="muted-note">No image configured for this slot yet.</span>';
-      return;
-    }
-    const widthStyle = slot === 'top' ? `${ad.width}%` : `${Math.min(ad.width, 320)}px`;
-    const heightStyle = `${Math.min(ad.height, 260)}px`;
-    const badge = ad.badge ? `<span class="ad-badge">${escapeHtml(ad.badge)}</span>` : '';
-    frame.innerHTML = `
-      <div style="position:relative;overflow:hidden;width:${widthStyle};height:${heightStyle};border-radius:${ad.borderRadius}px;border:1px solid #cbd5e1;background:#ffffff;">
-        <img src="${escapeHtml(src)}" alt="Preview" style="width:100%;height:100%;object-fit:${ad.fit};display:block;" />
-        ${badge}
-      </div>
-    `;
+  function updatePopupEditorPreview(idx) {
+    const pop = state.draftAds[idx];
+    const frame = $('pop-preview-' + idx);
+    if (!pop || !frame) return;
+    const src = API.normalizeImageUrl(pop.imageUrl);
+    frame.innerHTML = src
+      ? `<img src="${escapeHtml(src)}" alt="Popup preview" />`
+      : '<span class="muted-note">Upload an image or paste a URL to preview</span>';
   }
 
   async function handleSaveAds(e) {
@@ -3368,16 +4012,17 @@
     btn.disabled = true;
     btn.textContent = 'Saving...';
     try {
-      const res = await API.adminSaveAds(state.draftAds);
-      if (!res || !res.ok) throw new Error((res && res.error) || 'Failed to save ads.');
+      const res = await API.adminSaveAds(state.draftAds.map((p, idx) => Object.assign({}, p, { order: idx + 1 })));
+      if (!res || !res.ok) throw new Error((res && res.error) || 'Failed to save popup notifications.');
       state.dashboard.ads = res.data.ads;
-      state.draftAds = res.data.ads.map((a) => Object.assign({}, a));
-      showToast('Ads & banners saved!', 'success');
+      state.draftAds = (res.data.ads || []).map((a) => Object.assign({}, a));
+      renderAdsEditor();
+      showToast('Popup notifications saved!', 'success');
     } catch (err) {
       showToast(err && err.message ? err.message : 'Save failed.', 'error');
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Save Ads & Banners';
+      btn.textContent = 'Save Popup Notifications';
     }
   }
 
@@ -3519,7 +4164,13 @@
           : []
       }));
 
-      const res = await API.adminSaveFormStructure(state.editingQuestionsFormId, cleanSections, cleanQuestions);
+      const messages = {};
+      FORM_MESSAGE_KEYS.forEach((k) => {
+        const el = $('fq-msg-' + k);
+        messages[k] = el ? el.value.trim() : '';
+      });
+
+      const res = await API.adminSaveFormStructure(state.editingQuestionsFormId, cleanSections, cleanQuestions, messages);
       if (!res || !res.ok) throw new Error((res && res.error) || 'Failed to save form structure.');
       state.dashboard.forms = res.data.forms;
       state.draftSections = (res.data.sections || []).map((s) => Object.assign({}, s, {
@@ -3688,19 +4339,19 @@
     $('langBtnEn').addEventListener('click', () => switchLanguage('en'));
     $('langBtnHi').addEventListener('click', () => switchLanguage('hi'));
 
-    // Header Admissions jump button (auto-expands on mobile)
+    // Header shortcut jumps to & expands the first visible dynamic banner section
     $('headerAdmissionsBtn').addEventListener('click', () => {
-      const card = $('admissionsShowcase');
-      if (card && !card.classList.contains('hidden')) {
-        setAdmissionsCollapsed(false);
-        card.scrollIntoView({ behavior: 'smooth', block: 'start' });
+      const firstCard = document.querySelector('.dyn-spotlight-card');
+      if (firstCard) {
+        firstCard.classList.remove('is-collapsed');
+        const toggle = firstCard.querySelector('.adm-teaser-toggle');
+        const lbl = firstCard.querySelector('.sp-toggle-label');
+        if (toggle) {
+          toggle.setAttribute('aria-expanded', 'true');
+          if (lbl) lbl.textContent = toggle.getAttribute('data-hide-lbl') || uiT('admHide');
+        }
+        firstCard.scrollIntoView({ behavior: 'smooth', block: 'start' });
       }
-    });
-
-    // Mobile Admissions teaser toggle
-    $('admTeaserToggle').addEventListener('click', () => {
-      const collapsed = $('admissionsShowcase').classList.contains('is-collapsed');
-      setAdmissionsCollapsed(!collapsed);
     });
 
     // Clear Form button
@@ -3839,45 +4490,30 @@
       $(id).addEventListener(evt, updateMarqueePreview);
     });
 
-    // Ads tab
+    // Popup Notifications tab & modal controls
+    $('addPopupBtn').addEventListener('click', handleAddPopup);
     $('adsForm').addEventListener('submit', handleSaveAds);
+    $('closePopupNoticeBtn').addEventListener('click', closePopupNotification);
+    $('popupNoticeDismissBtn').addEventListener('click', closePopupNotification);
+    $('popupNoticePrevBtn').addEventListener('click', () => stepPopupSlide(-1));
+    $('popupNoticeNextBtn').addEventListener('click', () => stepPopupSlide(1));
+    $('popupNoticeModal').addEventListener('click', (e) => {
+      if (e.target === $('popupNoticeModal')) closePopupNotification();
+    });
+    // Touch swipe left/right on mobile for multiple popups
+    let popupTouchStartX = 0;
+    $('popupNoticeDialog').addEventListener('touchstart', (e) => {
+      if (e.changedTouches && e.changedTouches[0]) popupTouchStartX = e.changedTouches[0].clientX;
+    }, { passive: true });
+    $('popupNoticeDialog').addEventListener('touchend', (e) => {
+      if (!e.changedTouches || !e.changedTouches[0] || state.activePopups.length <= 1) return;
+      const dx = e.changedTouches[0].clientX - popupTouchStartX;
+      if (Math.abs(dx) > 48) stepPopupSlide(dx < 0 ? 1 : -1);
+    }, { passive: true });
 
-    // Admissions & QR tab
-    $('admissionsForm').addEventListener('submit', handleSaveAdmissions);
-    $('addAdmPhotoBtn').addEventListener('click', () => {
-      state.draftAdmissionItems.push({
-        id: 'adm_photo_' + Date.now().toString(36),
-        kind: 'photo',
-        enabled: true,
-        title: 'New Campus Highlight',
-        caption: 'Add a description for parents and new families.',
-        badge: 'Session 2027–28',
-        imageUrl: '',
-        linkUrl: '',
-        buttonText: '',
-        qrMode: 'auto',
-        qrSize: 170,
-        order: state.draftAdmissionItems.length + 1
-      });
-      renderAdmissionItemsEditors();
-    });
-    $('addAdmQrBtn').addEventListener('click', () => {
-      state.draftAdmissionItems.push({
-        id: 'adm_qr_' + Date.now().toString(36),
-        kind: 'qr',
-        enabled: true,
-        title: 'Scan for Online Registration',
-        caption: 'Scan this QR code with your phone camera.',
-        badge: 'Scan to Register',
-        imageUrl: '',
-        linkUrl: 'https://davntpcjamthal.edu.in',
-        buttonText: 'Open Link',
-        qrMode: 'auto',
-        qrSize: 170,
-        order: state.draftAdmissionItems.length + 1
-      });
-      renderAdmissionItemsEditors();
-    });
+    // Banners & Sections Builder tab
+    $('addSpotlightSectionBtn').addEventListener('click', handleAddSpotlightSection);
+    $('saveSpotlightsBtn').addEventListener('click', handleSaveSpotlights);
 
     // Classes tab
     $('addClassBtn').addEventListener('click', handleAddClass);
@@ -3904,6 +4540,7 @@
         $('responseDetailModal').classList.add('hidden');
         $('photoLightboxModal').classList.add('hidden');
         $('qrZoomModal').classList.add('hidden');
+        closePopupNotification();
       }
     });
   }
