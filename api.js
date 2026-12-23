@@ -8,7 +8,7 @@
  * (No "Demo Mode" badge is ever shown on the public parent feedback form.)
  */
 
-const API_URL = 'https://script.google.com/macros/s/AKfycbziWjv1KEilILLqoqmcHJKJPpSs9ud3i9qjh22HS4wfL44TLEFjTNJj5rrOqCsHZLm-nw/exec';
+const API_URL = 'https://script.google.com/macros/s/AKfycbyQRhA1Ohx9Hv3I_tZD2lz0bgBBtoS-7nGCU-6ObX6VU_2DLciotkIkpMVFc9XDhXCrTg/exec';
 
 const REQUEST_TIMEOUT_MS = 20000;
 const DEMO_STORAGE_KEY = 'dav_ntpc_feedback_demo_store_v2';
@@ -219,6 +219,43 @@ const SESSION_TOKEN_KEY = 'dav_ntpc_admin_session_token';
     };
   }
 
+  function createDefaultSpotlights(settings, items) {
+    const s = settings || createDefaultSettings();
+    const list = items || createDefaultAdmissionItems();
+    const buttons = [];
+    if (s.admissionsCtaText && s.admissionsCtaUrl) {
+      buttons.push({ id: 'btn_adm_cta', enabled: true, label: s.admissionsCtaText, url: s.admissionsCtaUrl, style: 'amber', newTab: true });
+    }
+    return [{
+      id: 'sec_admissions_default',
+      enabled: s.admissionsEnabled !== false,
+      placement: s.admissionsPlacement || 'below-hero',
+      theme: 'amber',
+      defaultExpanded: Boolean(s.admissionsDefaultExpanded),
+      teaserTitle: s.admissionsTeaserTitle || s.admissionsBadge || 'Admissions Open • Session 2027–28',
+      teaserSub: s.admissionsTeaserSub || 'Tap to view photos & registration QR codes',
+      viewLabel: s.admissionsTeaserViewLabel || 'View',
+      hideLabel: s.admissionsTeaserHideLabel || 'Hide',
+      badge: s.admissionsBadge || 'Admissions Open • Session 2027–28',
+      title: s.admissionsTitle || 'Admissions Open for Session 2027–28',
+      subtitle: s.admissionsSubtitle || '',
+      highlights: s.admissionsHighlights || '',
+      datesLabel: s.admissionsDatesLabel || '',
+      helpline: s.admissionsHelpline || '',
+      autoPlay: s.admissionsAutoPlay !== false,
+      sliderHeight: 280,
+      qrTitle: s.admissionsQrSectionTitle || 'Scan QR Codes for Quick Online Registration',
+      qrSub: s.admissionsQrSectionSub || '',
+      photos: list.filter((i) => i.kind === 'photo').map((p) => ({
+        id: p.id, enabled: p.enabled !== false, title: p.title, caption: p.caption, badge: p.badge, imageUrl: p.imageUrl, linkUrl: p.linkUrl || ''
+      })),
+      buttons,
+      qrs: list.filter((i) => i.kind === 'qr').map((q) => ({
+        id: q.id, enabled: q.enabled !== false, title: q.title, caption: q.caption, badge: q.badge, linkUrl: q.linkUrl, buttonText: q.buttonText, qrMode: q.qrMode, qrSize: q.qrSize, imageUrl: q.imageUrl
+      }))
+    }];
+  }
+
   function createDefaultAdmissionItems() {
     return [
       {
@@ -405,44 +442,7 @@ const SESSION_TOKEN_KEY = 'dav_ntpc_admin_session_token';
   }
 
   function createDefaultAds() {
-    return [
-      {
-        slot: 'top',
-        enabled: false,
-        imageUrl: '',
-        linkUrl: '',
-        badge: 'Announcement',
-        altText: 'Top school banner',
-        width: 100,
-        height: 110,
-        borderRadius: 16,
-        fit: 'cover'
-      },
-      {
-        slot: 'left',
-        enabled: false,
-        imageUrl: '',
-        linkUrl: '',
-        badge: 'Spotlight',
-        altText: 'Left sidebar highlight',
-        width: 210,
-        height: 360,
-        borderRadius: 16,
-        fit: 'cover'
-      },
-      {
-        slot: 'right',
-        enabled: false,
-        imageUrl: '',
-        linkUrl: '',
-        badge: 'Campus Life',
-        altText: 'Right sidebar highlight',
-        width: 210,
-        height: 360,
-        borderRadius: 16,
-        fit: 'cover'
-      }
-    ];
+    return [];
   }
 
   async function loadDemoStore() {
@@ -472,6 +472,9 @@ const SESSION_TOKEN_KEY = 'dav_ntpc_admin_session_token';
               }
             ];
           }
+          if (!Array.isArray(parsed.spotlights)) {
+            parsed.spotlights = createDefaultSpotlights(parsed.settings, parsed.admissionItems);
+          }
           parsed.forms.forEach((f) => {
             if (!Array.isArray(f.sections)) {
               f.sections = f.isDefault ? createDefaultFormSections() : [];
@@ -490,6 +493,7 @@ const SESSION_TOKEN_KEY = 'dav_ntpc_admin_session_token';
       questions: createDefaultQuestions(),
       ads: createDefaultAds(),
       admissionItems: createDefaultAdmissionItems(),
+      spotlights: createDefaultSpotlights(),
       forms: [
         {
           formId: 'default',
@@ -585,13 +589,15 @@ const SESSION_TOKEN_KEY = 'dav_ntpc_admin_session_token';
           sections: activeSections,
           ads: store.ads.map((a) => Object.assign({}, a)),
           admissionItems: store.admissionItems.filter((item) => item.enabled !== false).sort((a, b) => a.order - b.order),
+          spotlights: (Array.isArray(store.spotlights) ? store.spotlights : []).filter((s) => s.enabled !== false && s.placement !== 'hidden'),
           activeForm: activeForm ? {
             formId: activeForm.formId,
             name: activeForm.name,
             slug: activeForm.slug,
             status: activeForm.status,
             description: activeForm.description,
-            isDefault: activeForm.isDefault
+            isDefault: activeForm.isDefault,
+            messages: activeForm.messages || {}
           } : null,
           formNotFound: Boolean(reqKey) && !activeForm,
           openForms: forms.filter((f) => f.status === 'open').map((f) => ({
@@ -806,6 +812,7 @@ const SESSION_TOKEN_KEY = 'dav_ntpc_admin_session_token';
           questions: store.questions.slice().sort((a, b) => a.order - b.order),
           ads: store.ads.map((a) => Object.assign({}, a)),
           admissionItems: store.admissionItems.slice().sort((a, b) => a.order - b.order),
+          spotlights: (Array.isArray(store.spotlights) ? store.spotlights : []).slice(),
           forms: (store.forms || []).map((f) => {
             const fResps = store.responses.filter((r) => (r.formId || 'default') === f.formId);
             return Object.assign({}, f, {
@@ -852,23 +859,41 @@ const SESSION_TOKEN_KEY = 'dav_ntpc_admin_session_token';
 
     if (action === 'adminSaveAds') {
       const list = Array.isArray(payload.ads) ? payload.ads : [];
-      store.ads = ['top', 'left', 'right'].map((slot) => {
-        const found = list.find((item) => item && item.slot === slot) || {};
-        return {
-          slot,
-          enabled: Boolean(found.enabled),
-          imageUrl: String(found.imageUrl || ''),
-          linkUrl: String(found.linkUrl || ''),
-          badge: String(found.badge || ''),
-          altText: String(found.altText || ''),
-          width: Number(found.width) || (slot === 'top' ? 100 : 210),
-          height: Number(found.height) || (slot === 'top' ? 110 : 360),
-          borderRadius: isNaN(Number(found.borderRadius)) ? 16 : Number(found.borderRadius),
-          fit: found.fit === 'contain' || found.fit === 'fill' ? found.fit : 'cover'
-        };
-      });
+      store.ads = list
+        .filter((item) => item && typeof item === 'object')
+        .map((item, idx) => ({
+          id: String(item.id || randomId('pop')),
+          enabled: Boolean(item.enabled),
+          imageUrl: String(item.imageUrl || '').trim(),
+          linkUrl: String(item.linkUrl || '').trim(),
+          buttonText: String(item.buttonText || '').trim().slice(0, 60),
+          title: String(item.title || '').trim().slice(0, 140),
+          caption: String(item.caption || '').trim().slice(0, 400),
+          badge: String(item.badge || '').trim().slice(0, 60),
+          newTab: item.newTab !== false,
+          order: idx + 1
+        }));
       saveDemoStore(store);
       return { ok: true, data: { ads: store.ads.slice() } };
+    }
+
+    if (action === 'adminSaveSpotlights') {
+      const h = payload.headerSettings || {};
+      if (Object.prototype.hasOwnProperty.call(h, 'admissionsShowHeaderBtn')) {
+        store.settings.admissionsShowHeaderBtn = Boolean(h.admissionsShowHeaderBtn);
+      }
+      if (Object.prototype.hasOwnProperty.call(h, 'admissionsHeaderBtnLabel')) {
+        store.settings.admissionsHeaderBtnLabel = String(h.admissionsHeaderBtnLabel || '');
+      }
+      store.spotlights = Array.isArray(payload.spotlights) ? payload.spotlights : [];
+      saveDemoStore(store);
+      return {
+        ok: true,
+        data: {
+          spotlights: store.spotlights.slice(),
+          settings: Object.assign({}, store.settings)
+        }
+      };
     }
 
     if (action === 'adminSaveAdmissions') {
@@ -996,6 +1021,14 @@ const SESSION_TOKEN_KEY = 'dav_ntpc_admin_session_token';
         createdAt: new Date().toISOString(),
         questions: [],
         sections: [],
+        messages: {
+          submitButtonText: String(d.submitButtonText || (d.messages && d.messages.submitButtonText) || '').trim(),
+          thankYouTitle: String(d.thankYouTitle || (d.messages && d.messages.thankYouTitle) || '').trim(),
+          thankYouMessage: String(d.thankYouMessage || (d.messages && d.messages.thankYouMessage) || '').trim(),
+          thankYouEyebrow: String((d.messages && d.messages.thankYouEyebrow) || '').trim(),
+          submitNote: String((d.messages && d.messages.submitNote) || '').trim(),
+          smileText: String((d.messages && d.messages.smileText) || '').trim()
+        },
         responseCount: 0
       };
       store.forms.push(created);
@@ -1090,6 +1123,9 @@ const SESSION_TOKEN_KEY = 'dav_ntpc_admin_session_token';
       target.questions = qs
         .filter((q) => q && String(q.label || '').trim())
         .map((q, idx) => Object.assign({}, q, { id: q.id || randomId('q'), order: idx + 1 }));
+      if (payload.messages && typeof payload.messages === 'object') {
+        target.messages = Object.assign({}, payload.messages);
+      }
       saveDemoStore(store);
       return {
         ok: true,
@@ -1097,6 +1133,7 @@ const SESSION_TOKEN_KEY = 'dav_ntpc_admin_session_token';
           formId: target.formId,
           sections: target.sections,
           questions: target.questions,
+          messages: target.messages || {},
           forms: store.forms.map((f) => Object.assign({}, f, {
             responseCount: store.responses.filter((r) => (r.formId || 'default') === f.formId).length
           }))
@@ -1359,6 +1396,7 @@ const SESSION_TOKEN_KEY = 'dav_ntpc_admin_session_token';
     adminSaveMarquee: (marquee) => request('adminSaveMarquee', { marquee }),
     adminSaveAds: (ads) => request('adminSaveAds', { ads }),
     adminSaveAdmissions: (admissions) => request('adminSaveAdmissions', { admissions }),
+    adminSaveSpotlights: (spotlights, headerSettings) => request('adminSaveSpotlights', { spotlights, headerSettings }),
     adminSaveClasses: (classes) => request('adminSaveClasses', { classes }),
     adminSaveQuestions: (questions) => request('adminSaveQuestions', { questions }),
     adminDeleteResponse: (submissionId, formId) => request('adminDeleteResponse', { submissionId, formId }),
@@ -1367,7 +1405,7 @@ const SESSION_TOKEN_KEY = 'dav_ntpc_admin_session_token';
     adminUpdateForm: (data) => request('adminUpdateForm', { data }),
     adminSetFormStatus: (formId, status) => request('adminSetFormStatus', { formId, status }),
     adminSaveFormQuestions: (formId, questions) => request('adminSaveFormQuestions', { formId, questions }),
-    adminSaveFormStructure: (formId, sections, questions) => request('adminSaveFormStructure', { formId, sections, questions }),
+    adminSaveFormStructure: (formId, sections, questions, messages) => request('adminSaveFormStructure', { formId, sections, questions, messages }),
     adminDeleteForm: (formId, deleteSheet) => request('adminDeleteForm', { formId, deleteSheet }),
     adminUpdateSelf: async (data) => {
       const res = await request('adminUpdateSelf', { data });
